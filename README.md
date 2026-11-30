@@ -11,8 +11,9 @@ the provider ships a newer release, no config edits needed.
 - [How it works](#how-it-works)
 - [Requirements](#requirements)
 - [Install](#install)
+- [What this plugin does that you should know before installing](#what-this-plugin-does-that-you-should-know-before-installing)
 - [Configuration reference](#configuration-reference)
-- [First 5 minutes](#first-5-minutes)
+- [First 5 minutes](#setup)
 - [Support matrix](#support-matrix)
 - [Troubleshooting](#troubleshooting)
 - [Cache and drift](#cache-and-drift)
@@ -122,12 +123,27 @@ A mapping of group key to group body.
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| *group key* | string | yes | The provider alias you choose. Must not fall into an early-return family, see [the naming guard](#4-the-naming-guard). |
-| `provider` | string | yes | The model-slug prefix identifying the target provider. Resolved through the [slug-prefix ladder](#3-naming-a-group-the-slug-prefix-ladder). |
+| *group key* | string | yes | The provider alias you choose. Must not fall into an early-return family or be rewritten by provider-alias canonicalization, see [the naming guard](#the-naming-guard). |
+| `provider` | string | yes | The model-slug prefix identifying the target provider. Resolved through the [slug-prefix ladder](#the-slug-prefix-ladder). |
 | *alias slug* | mapping | at least one | An alias spec, as a direct sibling of `provider`. |
 
 A group must declare at least one model alias. `provider` is reserved: it is never
 read as an alias.
+
+### The slug-prefix ladder
+
+A group's `provider` value is the model-slug prefix identifying the target provider.
+It is resolved against the config in this order:
+
+1. **Name join** — a `custom_providers` entry whose `name` equals the group key. The
+   entry *is* the alias; its slug prefix is not consulted.
+2. **Bundled provider** — a provider shipped with Hermes whose name equals the prefix
+   (`opencode-go`, `fireworks`, `gemini`, …).
+3. **Entry slug prefix** — a custom entry whose `model` (or `default_model`) slug starts
+   with the prefix. The prefix must end the slug or be followed by `/`, so `gpt` never
+   matches `gptx-9b`. If several entries match, the first is used and a warning is logged.
+4. **No match** — the group fails to register with
+   `slug prefix '…' matches no bundled provider and no custom_providers entry`.
 
 ### `alias`
 
@@ -178,7 +194,7 @@ A custom entry claims the profile name `custom:<name>` as well, because Hermes'
 generic `custom` profile declares bare-name aliases (`ollama`, `local`, `vllm`) that
 would otherwise intercept the lookup.
 
-## First 5 minutes
+## Setup
 
 **1. Add the config.** Edit `~/.hermes/config.yaml`:
 
@@ -189,20 +205,14 @@ model_aliases:
     ocg-alias:
       provider: opencode-go
       glm-latest:
-        match: ["opencode-go/glm-*"]
+        match: ["glm-*"]
         exclude: ["*-preview"]
-        filter:
-          minContext: 128000
-          capabilities:
-            tools: true
-
 model:
   provider: ocg-alias
   default: glm-latest
 ```
 
-The provider is your group name, not the real provider name: the group is what
-reaches the wrapped profile on the request path.
+The provider child property under the alias key (org-alias) is the prefix of the model string. The model name alias (glm-latest) is the model ID alias.
 
 **2. Restart Hermes.** The config is read at plugin import.
 
@@ -269,12 +279,30 @@ auxiliary.anything:
   model: glm-latest
 ```
 
-The [naming guard](#4-the-naming-guard) makes this safe by construction: a group name
-that would early-return is rejected at load, so a group name that exists always
-reaches the profile.
-
 On families that do ask the profile (gemini, groq, bedrock, custom endpoints, and so
 on) the real provider name works directly, and so does the group name.
+
+#### The naming guard
+
+The **naming guard** makes the group name safe by construction: at load, the plugin
+rejects any group name that Hermes would route away from a provider profile, so a
+group name that exists always reaches the profile. A rejected name fails the load in
+both tolerant and strict mode, and the message names the reason.
+
+Two mechanisms are guarded:
+
+- **Early-return families** — the three families in the table above. The `opencode-`
+  prefix is matched conservatively, so any name starting with `opencode-` is rejected
+  (for example `opencode-go-bridge`).
+- **Provider-alias canonicalization** — names Hermes rewrites before any profile
+  lookup, so a profile registered under that name would never be reached. Examples:
+  `local` → `custom`, `fw` → `fireworks`, `claude` → `anthropic`, `kilo` → `kilocode`.
+
+A name is also rejected when it is not already lowercase and trimmed, because Hermes
+normalizes it that way before the lookup.
+
+Rename the group to a name that is not affected; the error message names the family,
+so the fix is unambiguous.
 
 ### Live example
 
@@ -316,8 +344,8 @@ ids on top.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `model-aliases: provider alias 'opencode-go-fast': this name falls into the OpenCode family, whose normalization never consults provider profiles. Rename it (e.g. a name that does not start with a family slug).` | The group name falls into one of the guarded mechanisms: an early-return family, or provider-alias canonicalization. | Rename the group. The message names the family, so the fix is unambiguous. See [the naming guard](#4-the-naming-guard). |
-| `model-aliases: provider alias 'ocg-alias': slug prefix 'opencode-go' matches no bundled provider and no custom_providers entry` | The group's `provider` prefix matches nothing. | Fix the prefix, or join the group to a `custom_providers` entry by name. See [the slug-prefix ladder](#3-naming-a-group-the-slug-prefix-ladder). |
+| `model-aliases: provider alias 'opencode-go-fast': this name falls into the OpenCode family, whose normalization never consults provider profiles. Rename it (e.g. a name that does not start with a family slug).` | The group name falls into one of the guarded mechanisms: an early-return family, or provider-alias canonicalization. | Rename the group. The message names the family, so the fix is unambiguous. See [the naming guard](#the-naming-guard). |
+| `model-aliases: provider alias 'ocg-alias': slug prefix 'opencode-go' matches no bundled provider and no custom_providers entry` | The group's `provider` prefix matches nothing. | Fix the prefix, or join the group to a `custom_providers` entry by name. See [the slug-prefix ladder](#the-slug-prefix-ladder). |
 | `model-aliases: provider 'opencode-go': alias(es) 'glm-latest' matched no models (check match globs against the catalog)` | No candidate matched `match`, or every candidate was excluded or filtered out. | Turn on `debug: true` and check the resolved map. Widen `match`, drop an over-strict `exclude`, or relax `filter` (unknown context or tool support fails a requirement). |
 | `model-aliases: alias 'glm-latest' matched no models on 'opencode-go'` | The alias is known but resolved to nothing on this provider. Logged once per (provider, alias) pair, the first time the alias is looked up there. | Same as above: the glob matches nothing this provider serves. |
 | `model-aliases: invalid config: provider_alias_to_many_model_aliases.<group>: group must declare at least one model alias` | The group's aliases are all missing or commented out — an empty group is a config error. The whole `model_aliases` section is rejected, so **no** aliases register (the banner still shows your default; the first prompt falls back). | Add at least one alias to the group (or delete the group), then restart the gateway. Config errors now fail the plugin load, so Hermes shows a startup warning and lists the failure under `hermes plugins`. |
@@ -387,14 +415,10 @@ To see the drift lines, read the Hermes logs (`hermes logs`, i.e.
 
 ## Failure policy
 
-- **Tolerant (default).** A target that cannot be served, or an alias that cannot be
-  resolved on it, is logged as an error. The other targets still register, and a
+- **Tolerant (default).** A target that cannot be served, or an alias that cannot be resolved on it, is logged as an error to .hermes/log/agent.log. The other targets still register, and a
   previously resolved alias keeps its last-known-good value.
-- **Strict (`strict: true`).** Any of those failures raises an error during plugin load.
-  Nothing is registered, and Hermes reports the failed import.
-- **Config errors** (unknown key, wrong type, empty pattern list) are always logged and
-  skip registration entirely, in both modes. The message names the exact key path, for
-  example `model-aliases: invalid config: provider_alias_to_many_model_aliases.ocg-alias.glm-latest.filter.minContext: expected a positive integer`.
+- **Strict (`strict: true`).** Any of those failures raises an error during plugin load. Nothing is registered, and Hermes reports the failed import.
+- **Config errors** (unknown key, wrong type, empty pattern list) are always logged in the UI and agent.log. The message names the exact key path. For example, `model-aliases: invalid config: provider_alias_to_many_model_aliases.ocg-alias.glm-latest.filter.minContext: expected a positive integer`.
 - **The naming guard** is not affected by `strict`. A group name that Hermes would never
   route to a provider profile fails the load in both modes, because the name cannot work
   at runtime and silently so.
