@@ -101,37 +101,63 @@ def _cache_key(provider_name: str) -> str:
     return re.sub(r"[^a-z0-9._-]+", "-", provider_name.strip().lower()).strip("-") or "default"
 
 
-# --- naming guard (imports Hermes' family lists; never duplicates them) -----
+# --- naming guard (public API only — catalog rule 9) ------------------------
+
+# Frozen mirrors of Hermes' early-return families. Runtime imports NOTHING
+# private (catalog rule 9); drift is caught by tests/test_naming_guard_drift.py,
+# which imports the private lists (the catalog scanner exempts tests).
+_AGGREGATORS = frozenset({"openrouter", "nous", "ai-gateway", "kilocode"})
+_DOT_TO_HYPHEN = frozenset({"anthropic"})
+
 
 def early_return_reason(name: str) -> str | None:
     """Why Hermes' normalize_model_for_provider would never reach a profile
     registered under this name, or None if it would.
 
-    Two mechanisms, both imported from Hermes (never duplicated):
-    1. The three early-return families (aggregators, opencode-*, anthropic).
-    2. Provider-alias canonicalization (normalize_provider) — names like
-       'local'/'ollama' collapse to 'custom' BEFORE any profile lookup.
-    Import failure (unit tests without Hermes) -> None (guard skipped)."""
-    try:
-        from hermes_cli.model_normalize import (
-            _AGGREGATOR_PROVIDERS,
-            _DOT_TO_HYPHEN_PROVIDERS,
-            _normalize_provider_alias,
-        )
-        # Canonical owner of family membership: models.py, not model_normalize
-        # (the latter only imports it lazily inside its own function).
-        from hermes_cli.models import opencode_provider_family
-    except Exception:
+    Public-API only (catalog rule 9): family membership from frozen mirrors
+    kept in sync by the drift test; canonicalization detected behaviorally via
+    providers.get_provider_profile — a name resolving to a profile registered
+    under a different name was rewritten (e.g. 'fw' -> 'fireworks', or a static
+    generic-custom alias like 'ollama' -> 'custom')."""
+    from providers import get_provider_profile
+
+    if not isinstance(name, str):
         return None
-    if name in _AGGREGATOR_PROVIDERS:
+    raw = name.strip().lower()
+    if not raw:
+        return None
+    # resolve_provider canonicalizes via .strip().lower() before any lookup
+    if raw != name:
+        return f"provider-alias canonicalization (this name is normalized to {raw!r} before any profile lookup)"
+    if raw in _AGGREGATORS:
         return "an aggregator family"
-    if name in _DOT_TO_HYPHEN_PROVIDERS:
+    if raw in _DOT_TO_HYPHEN:
         return "a dot-to-hyphen family"
-    if opencode_provider_family(name) is not None:
+    if raw.startswith("opencode-"):
         return "the OpenCode family"
-    canonical = _normalize_provider_alias(name)
-    if canonical != name:
-        return f"provider-alias canonicalization (this name is normalized to {canonical!r} before any profile lookup)"
+    try:
+        prof = get_provider_profile(name)
+    except Exception:
+        prof = None
+    if prof is not None:
+        prof_name = str(getattr(prof, "name", "") or "")
+        if prof_name and prof_name != name:
+            # Static generic-custom aliases (ollama/local/vllm/llama.cpp/...)
+            # land on the 'custom' profile's own aliases tuple — that is
+            # canonicalization, not a name-join. A config-driven name-join
+            # (entry named like the group) lands on 'custom' WITHOUT being in
+            # that tuple — not canonicalization, the wrap is reachable.
+            static_aliases = tuple(getattr(prof, "aliases", ()) or ())
+            if name in static_aliases:
+                return (
+                    f"provider-alias canonicalization (this name is normalized "
+                    f"to {prof_name!r} before any profile lookup)"
+                )
+            if prof_name != "custom":
+                return (
+                    f"provider-alias canonicalization (this name is normalized "
+                    f"to {prof_name!r} before any profile lookup)"
+                )
     return None
 
 
@@ -407,6 +433,38 @@ def register_all() -> None:
         logger.error("model-aliases: invalid config: %s", e)
         raise ConfigError(f"invalid config: {e}") from e
     if not cfg.groups:
+        # No model_aliases section: register ONE inert hidden profile so the
+        # catalog's capability probe (which requires a register_provider call at
+        # import) passes, and tell the human why nothing resolves.
+        try:
+            from providers import register_provider
+            from providers.base import ProviderProfile
+
+            register_provider(ProviderProfile(
+                name="model-aliases",
+                hidden=True,
+                display_name="model-aliases (unconfigured)",
+                description="model-aliases is installed but inactive until you configure it in ~/.hermes/config.yaml",
+                supports_health_check=False,
+                supports_model_listing=False,
+            ))
+        except Exception:
+            logger.debug("model-aliases: fallback profile registration failed", exc_info=True)
+        import os as _os
+
+        config_path = _hermes_home() / "config.yaml"
+        if not config_path.exists():
+            logger.warning(
+                "model-aliases: %s must exist for model-aliases to work — "
+                "add a model_aliases: section and restart Hermes",
+                config_path,
+            )
+        else:
+            logger.warning(
+                "model-aliases: no model_aliases: section found in %s — "
+                "model-aliases is installed but inactive until you configure it",
+                config_path,
+            )
         return
     try:
         from providers import register_provider

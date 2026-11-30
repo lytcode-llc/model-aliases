@@ -93,71 +93,68 @@ def fake_opencode_profile():
 # --- early_return_reason ---------------------------------------------------
 
 
-def _install_fake_hermes(
-    monkeypatch,
-    *,
-    aggregator=(),
-    dot_to_hyphen=(),
-    opencode_family=None,
-    canonical=None,
-):
-    parent = types.ModuleType("hermes_cli")
-    parent.__path__ = []  # make it a package so import finds submodules
-
-    mod = types.ModuleType("hermes_cli.model_normalize")
-    mod._AGGREGATOR_PROVIDERS = set(aggregator)
-    mod._DOT_TO_HYPHEN_PROVIDERS = set(dot_to_hyphen)
-
-    def _normalize_provider_alias(name):
-        return canonical if canonical is not None else name
-
-    mod._normalize_provider_alias = _normalize_provider_alias
-    parent.model_normalize = mod
-
-    models_mod = types.ModuleType("hermes_cli.models")
-
-    def opencode_provider_family(name):
-        return opencode_family if name in (opencode_family or ()) else None
-
-    models_mod.opencode_provider_family = opencode_provider_family
-    parent.models = models_mod
-
-    monkeypatch.setitem(sys.modules, "hermes_cli", parent)
-    monkeypatch.setitem(sys.modules, "hermes_cli.model_normalize", mod)
-    monkeypatch.setitem(sys.modules, "hermes_cli.models", models_mod)
+def _stub_profile(monkeypatch, name=None, aliases=()):
+    """Stub providers.get_provider_profile for the public-API guard."""
+    pkg = sys.modules.get("providers")
+    if pkg is None:
+        pkg = types.ModuleType("providers")
+        monkeypatch.setitem(sys.modules, "providers", pkg)
+    if name is None:
+        pkg.get_provider_profile = lambda n: None
+    else:
+        pkg.get_provider_profile = lambda n: types.SimpleNamespace(name=name, aliases=aliases)
+    return pkg
 
 
 def test_early_return_reason_aggregator(monkeypatch):
-    _install_fake_hermes(monkeypatch, aggregator={"openrouter"})
+    monkeypatch.setattr(plugin_mod, "_AGGREGATORS", frozenset({"openrouter"}))
     assert early_return_reason("openrouter") == "an aggregator family"
 
 
 def test_early_return_reason_dot_to_hyphen(monkeypatch):
-    _install_fake_hermes(monkeypatch, dot_to_hyphen={"perplexity"})
+    monkeypatch.setattr(plugin_mod, "_DOT_TO_HYPHEN", frozenset({"perplexity"}))
     assert early_return_reason("perplexity") == "a dot-to-hyphen family"
 
 
 def test_early_return_reason_opencode_family(monkeypatch):
-    _install_fake_hermes(monkeypatch, opencode_family={"opencode-go"})
+    _stub_profile(monkeypatch)
+    # prefix rule fires before the profile check
     assert early_return_reason("opencode-go") == "the OpenCode family"
+    assert early_return_reason("opencode-fast") == "the OpenCode family"
 
 
 def test_early_return_reason_neutral(monkeypatch):
-    _install_fake_hermes(monkeypatch, aggregator={"openrouter"}, dot_to_hyphen={"perplexity"})
+    _stub_profile(monkeypatch)
     assert early_return_reason("ocg-alias") is None
-    assert early_return_reason("local") is None
+    assert early_return_reason("gemini") is None
 
 
-def test_early_return_reason_import_failure(monkeypatch):
-    monkeypatch.delitem(sys.modules, "hermes_cli.model_normalize", raising=False)
-    monkeypatch.delitem(sys.modules, "hermes_cli", raising=False)
-    # Block import entirely.
-    def _boom(*a, **k):
-        raise ImportError("no hermes")
-    monkeypatch.setattr("builtins.__import__", _boom)
-    assert early_return_reason("anything") is None
+def test_early_return_reason_case_and_whitespace(monkeypatch):
+    _stub_profile(monkeypatch)
+    reason = early_return_reason("OCG-ALIAS")
+    assert reason and "canonicaliz" in reason and "ocg-alias" in reason
+    reason2 = early_return_reason(" ocg-alias ")
+    assert reason2 and "ocg-alias" in reason2
 
 
+def test_early_return_reason_static_generic_custom_alias(monkeypatch):
+    """ollama/local/... live in the generic custom profile's own aliases tuple."""
+    _stub_profile(monkeypatch, name="custom", aliases=("ollama", "local", "vllm"))
+    assert "custom" in early_return_reason("local")
+    assert "custom" in early_return_reason("ollama")
+
+
+def test_early_return_reason_name_join_not_rejected(monkeypatch):
+    """A config-driven name-join (entry named like the group) lands on the
+    generic custom profile WITHOUT being in its aliases tuple — reachable."""
+    _stub_profile(monkeypatch, name="custom", aliases=())
+    assert early_return_reason("fw-alias") is None
+
+
+def test_early_return_reason_cross_provider(monkeypatch):
+    _stub_profile(monkeypatch, name="fireworks")
+    reason = early_return_reason("fw")
+    assert reason and "fireworks" in reason
 
 
 def test_resolve_warm_cache_zero_network(tmp_path, monkeypatch, models_dev):
@@ -342,11 +339,6 @@ def test_register_all_empty_group_fails_loudly(tmp_path, monkeypatch, stub_provi
     assert stub_providers == []
 
 
-def test_register_all_empty_config_is_noop(tmp_path, monkeypatch, stub_providers):
-    _run_register_all(monkeypatch, tmp_path, {})
-    assert stub_providers == []
-
-
 def test_register_all_naming_guard_raises_before_registration(
     tmp_path, monkeypatch, stub_providers, models_dev
 ):
@@ -423,10 +415,8 @@ def test_register_all_custom_entry_alias_model_strict_error(
 
 
 def test_early_return_reason_canonicalization(monkeypatch):
-    """The guard's second mechanism: names Hermes' provider-alias
-    canonicalization rewrites (normalize_provider lowercases + alias table,
-    e.g. local -> custom) never reach a profile registered under that name."""
-    _install_fake_hermes(monkeypatch, canonical="ocg-alias")
+    """Case canonicalization: resolve_provider strips+lowers before lookup."""
+    _stub_profile(monkeypatch)
     reason = early_return_reason("OCG-Alias")
     assert reason is not None
     assert "canonicaliz" in reason
@@ -440,9 +430,9 @@ def test_group_key_collision_with_bundled_provider_rejected(tmp_path, monkeypatc
         name="gemini", api_mode="chat_completions", supports_vision=False,
         auth_type="api_key", env_vars=(), base_url="https://x/v1", models_url="", models_dev_id="",
     )
+    _stub_profile(monkeypatch)  # installs the providers stub first
     pkg = sys.modules["providers"]
     pkg.get_provider_profile = lambda name: fake if name == "gemini" else None
-    _install_fake_hermes(monkeypatch, canonical=None)
     raw = {"provider_alias_to_many_model_aliases": {"gemini": {"provider": "gemini", "m": {"match": ["m*"]}}}}
     with pytest.raises(ConfigError, match="shadow"):
         _run_register_all(monkeypatch, tmp_path, raw, {})
@@ -455,9 +445,22 @@ def test_ladder_prefix_boundary(tmp_path, monkeypatch, stub_providers, caplog):
     regardless of groups."""
     raw = {"provider_alias_to_many_model_aliases": {"pfx": {"provider": "gpt", "m": {"match": ["gpt*"]}}}}
     full = {"custom_providers": [{"name": "gptx", "api": "https://x/v1", "model": "gptx-9b"}]}
-    _install_fake_hermes(monkeypatch, canonical=None)
+    _stub_profile(monkeypatch)
     _run_register_all(monkeypatch, tmp_path, raw, full)
     # No global sweep anymore: the entry is only wrapped via a group, and the
     # group failed the boundary rule -> nothing registered.
     assert stub_providers == []
     assert any("slug prefix 'gpt'" in r.message for r in caplog.records), caplog.records
+
+
+def test_register_all_no_config_registers_hidden_fallback(tmp_path, monkeypatch, stub_providers, caplog):
+    """No model_aliases section: register ONE inert hidden profile (catalog
+    capability-probe contract) and warn why nothing resolves."""
+    with caplog.at_level(logging.WARNING, logger="model-aliases"):
+        _run_register_all(monkeypatch, tmp_path, {})
+    assert len(stub_providers) == 1
+    p = stub_providers[0]
+    assert p.name == "model-aliases"
+    assert getattr(p, "hidden", False) is True
+    assert getattr(p, "supports_model_listing", True) is False
+    assert any("model_aliases" in r.message for r in caplog.records)

@@ -1,46 +1,14 @@
-# model_aliases block for ~/.hermes/config.yaml (groups-only)
-#
-# Scope: provider_alias_to_many_model_aliases — developer-named provider
-# aliases. Each group's `provider` is the model-slug prefix identifying its
-# target (bundled provider name, or the slug namespace of a custom entry).
-# Use the group name as the provider in every consumer block:
-#
-#   model:      { provider: ocg-alias, default: glm-latest }
-#   auxiliary.x: { provider: ocg-alias, model: glm-latest }
-#   fallback_providers: [{ provider: ocg-alias, model: glm-latest }]
-#
-# Note: aliases on the early-return families (aggregators, opencode-*,
-# anthropic) REQUIRE the group name — the real provider name never resolves
-# alias slugs there. Concrete ids use the real provider name.
-#
-# (The former model_alias_to_all_provider_aliases global scope is shelved —
-# see the BACKLOG in PLAN.md.)
-
 model_aliases:
-  # strict: false        # true: fail the plugin load instead of degrading
-  # debug: false         # log every resolution
-  # refresh_seconds: 3600 # how long a cached resolution is trusted
-
   provider_alias_to_many_model_aliases:
-    ocg-alias:
-      provider: opencode-go
-      glm-latest:
-        match: ["opencode-go/glm-*"]
-      glm-flash-latest:
-        match: ["opencode-go/glm-*-flash"]
-      kimi-code-latest:
-        match: ["opencode-go/kimi-*-code"]
-      mimo-pro-latest:
-        match: ["opencode-go/mimo-*-pro"]
-      mimo-flash-latest:
-        match: ["opencode-go/mimo-*-flash"]
-      minimax-latest:
-        match: ["opencode-go/minimax-*"]
-      minimax-flash-latest:
-        match: ["opencode-go/minimax-*-flash"]
-
-    # fw-alias:
-    #   provider: accounts/fireworks/models   # slug namespace of the fireworks entry
-    #   glm-latest:
-    #     match: ["glm-*"]                    # suffix rule reaches both models/ and routers/
-    #     exclude: ["*/routers/*"]            # optional: never land on a router id
+    ocg-alias:                    # the provider alias
+      provider: opencode-go       # reserved: the target's model-slug prefix
+      glm-latest:                 # a model alias, a direct sibling of `provider`
+        match: ["glm-*"]
+        exclude: ["*-preview"]    # optional ex: to filter out model preview releases
+        filter:                   # additional optional filters
+          minContext: 128000      # minimum context window size, valuable for ensuring new releases during long agent runs keep a consistent context size
+          minAge: 48h             # '<n>h' or '<n>d' (if you want a more stable release)
+          capabilities:
+            tools: true
+            input: [text, image]  # every listed modality must be present
+            output: [text]

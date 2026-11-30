@@ -65,24 +65,14 @@ return survivors[0].id
 
 ## Install
 
-```bash
-mkdir -p ~/.hermes/plugins/model-providers
-git clone <this-repo> ~/.hermes/plugins/model-providers/model-aliases
-```
+Run `hermes plugins install lytcode-llc/model-aliases`
 
-or, for development, symlink the working copy (run this **from the repo directory**,
-`$PWD` must be the repo, not your home folder):
+## What this plugin does that you should know before installing
 
-```bash
-mkdir -p ~/.hermes/plugins/model-providers
-ln -s "$PWD" ~/.hermes/plugins/model-providers/model-aliases
-```
-
-Hermes discovers user plugins under `$HERMES_HOME/plugins/`, and a
-`model-providers/<name>/` directory is loaded as a model-provider plugin.
-Registration happens at import of the repository root `__init__.py`, so the wrapped
-providers exist as soon as the plugin is loaded. Restart Hermes after installing or
-after editing the config: the `model_aliases:` section is read at import.
+- **Network calls**: on first resolution (and when a cached resolution goes stale) the plugin fetches the [models.dev](https://models.dev) catalog (a third-party service) and each configured target's `GET /models` endpoint, sending the provider's API key from the environment as a `Bearer` header. Fetches are bounded and concurrent, inside Hermes' plugin-load budget. No network runs at plugin load when no `model_aliases:` section is configured.
+- **Reads**: `~/.hermes/config.yaml` (your model configuration) and the API key named by the target's `key_env`.
+- **Writes**: resolution state and last-known-good metadata under `~/.hermes/cache/model-aliases/` (one file per provider; resolved ids, capability metadata, drift history). Nothing is written outside the plugin's own cache directory.
+- **No** telemetry, usage reporting, shell commands, background processes, or stored credentials (the key is read per fetch and never persisted).
 
 ## Configuration reference
 
@@ -139,7 +129,7 @@ A mapping of group key to group body.
 A group must declare at least one model alias. `provider` is reserved: it is never
 read as an alias.
 
-### `<alias>`
+### `alias`
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -153,26 +143,6 @@ read as an alias.
 
 Alias lookup is case-insensitive: `normalize_model_id("GLM-LATEST")` resolves the same
 as `glm-latest`.
-
-### Custom providers
-
-Entries in `custom_providers:` (list form) or `providers:` (dict form) are wrapped
-like bundled providers. The plugin reads these keys from the block:
-
-| Key | Meaning |
-| --- | --- |
-| `name` | The provider name. Required in the list form. In the name-join ladder it is also the provider alias. |
-| `api`, `base_url` or `url` | The endpoint. One of them is required. |
-| `key_env` or `api_key_env` | Env var holding the bearer token. Used for the live `/models` fetch and as the profile's credential env var. |
-| `transport` or `api_mode` | Wire protocol. `chat_completions` when unset. |
-| `catalog_provider` | The models.dev provider id to read this endpoint's models from. |
-| `model` or `default_model` | The default model id. May be an alias slug, see below. |
-
-The plugin reads only the keys above, to build the wrapped profile and to fetch the
-live catalog. Every other key of a provider block stays Hermes' business.
-
-**Name join.** A `custom_providers` entry whose `name` equals a group key is that
-group's target, and the entry's name is the provider alias:
 
 ```yaml
 model_aliases:
@@ -236,39 +206,17 @@ reaches the wrapped profile on the request path.
 
 **2. Restart Hermes.** The config is read at plugin import.
 
-**3. Check the resolution.** With `debug: true` the plugin logs what it resolved and
-what it registered:
+**3. Check the resolution.** With `debug: true` the plugin logs what it resolved and what it registered:
 
 ```
 model-aliases: opencode-go resolved {'glm-latest': 'glm-5.3-flash'}
 model-aliases: registered ['opencode-go']
 ```
 
-**4. Use it.** The alias works anywhere a model id is accepted:
-
-```yaml
-model:
-  provider: ocg-alias
-  default: glm-latest
-
-auxiliary:
-  summarizer:
-    provider: ocg-alias
-    model: glm-latest
-
-fallback_providers:
-  - provider: ocg-alias
-    model: glm-latest
-```
-
+**4. Use it.** 
 In a session, `/model` shows the provider's real model ids and the alias ids.
 
-`opencode-go` is one of the provider families whose generic normalization returns
-before it asks the provider profile, so `model.default` must use the group name. See
-[Provider families that never reach a profile](#provider-families-that-never-reach-a-profile).
-
-**5. When the provider ships a new release.** The next startup re-resolves and the
-alias moves with it. When the winner changes, the plugin logs one drift line:
+**5. When the provider ships a new release.** The next startup re-resolves and the alias moves with it. When the winner changes, the plugin logs one drift line:
 
 ```
 model-aliases: opencode-go/glm-latest: glm-5.2 -> glm-5.3-flash (detected 2026-11-24T09:14:22)
@@ -481,6 +429,13 @@ To see the drift lines, read the Hermes logs (`hermes logs`, i.e.
 - The config is read at plugin import. Restart Hermes after changing it.
 
 ## Development
+
+The naming guard runs on public Hermes APIs only (catalog rule 9). Its frozen
+mirror of Hermes' early-return families (`_AGGREGATORS`, `_DOT_TO_HYPHEN` in
+`model_aliases/plugin.py`) is kept in sync by `tests/test_naming_guard_drift.py`,
+which imports Hermes' private lists — the catalog scanner exempts tests, so
+runtime code stays warning-free while drift still fails the suite.
+
 
 ```bash
 python3 -m pytest tests/ -q                                   # 144 unit tests, no Hermes needed
