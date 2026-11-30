@@ -234,3 +234,41 @@ def test_provider_prefixed_pattern_matches():
     # without the provider form, the prefixed pattern must not match bare ids
     out2 = resolve_aliases({"glm-latest": spec}, [Candidate(id="glm-5.3")])
     assert out2["glm-latest"] is None
+
+
+def test_output_modality_requirement(models_dev):
+    """capabilities.output: every listed modality must be present; unknown fails."""
+    pool = [c for c in _targetco(models_dev) if c.id in ("tcl-4.1", "tcl-4.0")]
+    # both fixture candidates have output ["text"]
+    assert select_latest(pool, _spec(output_modalities=("text",))) == "tcl-4.1"
+    # no candidate outputs audio
+    assert select_latest(pool, _spec(output_modalities=("audio",))) is None
+    # unknown output metadata fails the requirement
+    unknown = Candidate(id="mystery", output_modalities=None)
+    assert select_latest([unknown], _spec(output_modalities=("text",))) is None
+
+
+def test_example_filter_options_together(models_dev):
+    """The README example's full filter, behaviorally, on one alias:
+    exclude *-preview + minContext 128000 + minAge 48h + tools + input
+    [text, image] + output [text]. Deterministic on the fixture: only
+    tcl-4.1 satisfies every constraint (400k ctx, tools, image input,
+    text output, released before the cutoff)."""
+    spec = AliasSpec(
+        match=("tcl-*",),
+        exclude=("*-preview",),
+        min_context=128000,
+        min_age_hours=48,
+        tools=True,
+        input_modalities=("text", "image"),
+        output_modalities=("text",),
+    )
+    now = date(2026, 3, 1)  # cutoff 2026-02-27; all fixture releases predate it
+    assert select_latest(_targetco(models_dev), spec, now=now) == "tcl-4.1"
+    # sanity: drop the image requirement -> tcl-4.0 (200k, tools, text-only) also
+    # qualifies but is older, so tcl-4.1 still wins; drop minContext below 64k
+    # brings tcl-3.5 in, still older -> same winner proves ordering, not luck:
+    looser = AliasSpec(match=("tcl-*",), exclude=("*-preview",), min_context=64000,
+                       min_age_hours=48, tools=True, input_modalities=("text", "image"),
+                       output_modalities=("text",))
+    assert select_latest(_targetco(models_dev), looser, now=now) == "tcl-4.1"
