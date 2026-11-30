@@ -2,22 +2,12 @@
 
 Floating model aliases for Hermes.
 
-You declare a stable model id once (`glm-latest`) and the plugin resolves it to the
-newest matching model your provider actually offers, every time Hermes starts. When
-the provider ships a newer release, the alias follows it. No config edits.
-
-Aliases live in one scope — provider-alias groups you name yourself — so an
-alias also resolves on the provider families whose generic normalization would
-otherwise swallow it.
-
-The alias semantics (match / exclude / capability filters, `latest` selection, strict
-and tolerant failure policies) are ported from the
-[`opencode-model-aliases`](https://www.npmjs.com/package/opencode-model-aliases)
-plugin for OpenCode.
+You declare a stable model id once (`glm-latest`) in config.yaml and the plugin resolves it to the newest matching model your provider. When
+the provider ships a newer release, no config edits needed.
 
 ## Contents
 
-- [What it is](#what-it-is)
+- [How to configure](#how-to-configure)
 - [How it works](#how-it-works)
 - [Requirements](#requirements)
 - [Install](#install)
@@ -32,233 +22,46 @@ plugin for OpenCode.
 - [Contributing](#contributing)
 - [License](#license)
 
-## What it is
+## How to configure
 
-- One scope under `model_aliases:` in `~/.hermes/config.yaml`:
-  `provider_alias_to_many_model_aliases` — provider-alias **groups** that you
-  name. Each group targets one provider and holds that provider's model aliases.
-  (The former global `model_alias_to_all_provider_aliases` scope is shelved —
-  see the BACKLOG in `PLAN.md`.)
-- You choose the group names. The plugin never invents provider alias names, and a
-  group name that Hermes would never route to a provider profile is rejected at load.
-- A group name is the provider you write in every consumer block
-  (`model.provider`, `auxiliary.<task>.provider`, `fallback_providers[].provider`,
-  `delegation.provider`), so an alias id works wherever a (provider, model) pair
-  appears: main model, auxiliary tasks, fallbacks, the `/model` picker, delegation.
-- The plugin wraps only the targets of your groups, so credential pools,
-  `auth_type`, env var ladders and registry sync keep working unchanged.
-- Standard library only. No third-party dependencies to install.
-
-There is no flat top-level alias table and no auto-generated `alias-<provider>` name.
-
-## How it works
-
-### 1. Provider wrapping
-
-Hermes translates every model id through one seam, `normalize_model_for_provider()`
-(`hermes_cli/model_normalize.py`), and asks the active provider profile's
-`normalize_model_id()` first. This plugin makes the real provider answer that call.
-
-At import (Hermes' loader contract: `register_provider()` at import time), the plugin
-resolves its targets. Groups come first, each one resolving to its own target
-provider. Then the providers the config references:
-
-- `model.provider`
-- `auxiliary.<task>.provider`
-- `fallback_providers[].provider`
-- `delegation.provider`
-- `smart_model_routing.cheap_model.provider`
-- every entry of `custom_providers:` (list form) and `providers:` (dict form)
-
-For each **target provider** exactly one profile is built: a deep copy of the
-original with three methods shadowed on the instance.
-
-| Method | What the wrapper does |
-| --- | --- |
-| `normalize_model_id()` | **Identity mode** (chat_completions targets): a known alias returns `None` — the alias IS the model id everywhere (setup adopt, `/model` display, picker, persisted selection); the wire rewrite lives in the shadowed `build_api_kwargs_extras`. Pure dict lookups, no I/O. Real ids pass through unchanged. Non-chat_completions targets keep resolving here (no transport hook exists for them). |
-| `fetch_models()` | Returns the provider's real model ids plus the alias ids, for the `/model` picker. Forces a live re-resolution first, and a failed refresh keeps the current snapshot. |
-| `static_models` / `fallback_models` | Set to the alias ids — the picker's **curated floor** (`_build_curated_lists` reads these per plugin profile), so aliases are listed even when the live `/models` fetch fails or returns nothing. |
-| Group-row `fetch_models()` | A GROUP wrap returns **only its alias table** — the real catalog belongs to the target's own row. (The picker's canonical path calls `fetch_models()` directly; returning real ids there would list the raw catalog under the alias.) |
-| `live_context_length()` | Returns the context window of the resolved target model. |
-
-The wrapped profile is registered under the target's registered name (the real
-provider name for a bundled target, the group key for a name-join custom target), and
-it **claims** the other names that must reach it:
-
-- `custom:<name>`, when the target is a custom entry.
-
-The **group wrap's primary name is the group key itself** — this is load-bearing.
-Hermes' `resolve_provider()` canonicalizes provider aliases to the profile's *name*
-before building the runtime, so a wrap registered under the target name would hand
-agent-init `opencode-go` (an early-return family) and the alias would never resolve.
-Registering `ocg-alias` as the name means the canonical name dodges the early-return
-families by construction:
-
-```
-resolve_provider("ocg-alias") -> ocg-alias   (not opencode-go)
-runtime.provider = "ocg-alias"               auth + endpoint from the wrap's copied fields
-agent-init normalize("glm-latest", "ocg-alias") -> glm-5.3-flash
-```
-
-A second wrap under the **target name** serves the `/model` picker and real-name
-consumers (concrete ids on early-return families still flow through the bundled
-profile's own repairs). Two groups that resolve to the same target share one
-resolution (one cache file, one state) but each gets its own group-name wrap.
-
-### 2. The scope
-
-| Scope | Key | Resolved on |
-| --- | --- | --- |
-| Provider-alias group | `provider_alias_to_many_model_aliases` | The group's target provider only. |
-
-A group's body is a mapping: the reserved `provider` key plus the group's model
-aliases as direct siblings.
-
+- One property under `model_aliases` in `~/.hermes/config.yaml`: each prop in `provider_alias_to_many_model_aliases` targets one provider and holds that provider's model aliases.
+- The provider prop name under `provider_alias_to_many_model_aliases` is then assigned to any provider prop that has a sibling prop you want to assign a model alias to.
+- Example:
 ```yaml
+model:
+  default: mimo-pro-latest
+  provider: ocg-alias
+  base_url: https://opencode.ai/zen/go/v1
+  api_mode: chat_completions
 model_aliases:
   provider_alias_to_many_model_aliases:
     ocg-alias:
-      provider: opencode-go          # reserved key: the target's model-slug prefix
-      glm-latest:                    # a model alias, a direct sibling of `provider`
-        match: ["opencode-go/glm-*"]
+      provider: opencode-go
+      mimo-pro-latest:
+        match: ["mimo-*-pro"]
+```
+    
+## How it works
+
+Asterisk is a wildcard match. So, `mimo-*-pro` matches mimo-V2.6-pro or a later version. The primary logic is in `model_aliases/resolver.py`:
+
+```python
+survivors.sort(
+    key=lambda c: (c.release_date or "", natural_key(c.id), c.id),
+    reverse=True,
+)
+return survivors[0].id
 ```
 
-A target's alias scope is the union of the aliases of every group targeting it;
-groups that share a target share one resolution.
-
-### 3. Naming a group: the slug-prefix ladder
-
-A group's `provider` value is a model-slug prefix that identifies the target. The
-plugin resolves it through a four-step ladder:
-
-| Step | Rule | Target registered as |
-| --- | --- | --- |
-| (a) Name join | A `custom_providers:` / `providers:` entry whose `name` equals the **group key**. The entry is the provider alias. | the group key |
-| (b) Bundled provider | A bundled provider named by the prefix. | that provider name |
-| (c) Slug prefix | A custom entry whose `model` / `default_model` slug starts with the prefix. | that entry's `name` |
-| (d) Nothing | No match. | `TargetError` |
-
-Step (a) is the name join: `custom_providers[].name` **is** the provider alias, so a
-group named `fw-alias` joined to a `custom_providers` entry named `fw-alias` resolves
-to that entry. Step (c) is the fallback for custom endpoints whose ids live in a slug
-namespace, for example `provider: accounts/fireworks/models`.
-
-When no step matches, the load reports:
-
-```
-model-aliases: provider alias 'ocg-alias': slug prefix 'opencode-go' matches no bundled provider and no custom_providers entry
-```
-
-### 4. The naming guard
-
-Before anything is registered, every group name is checked against Hermes' own
-rules. Five mechanisms — the first four **imported** from Hermes (never duplicated
-here) so the guard cannot drift from the code it guards, plus a bundled-name
-collision check: the early-return families (three lists, three rows below),
-provider-alias canonicalization, and a group key that would shadow a real
-bundled profile.
-
-| Mechanism | Hermes source | Names to avoid | Why it would break |
-| --- | --- | --- | --- |
-| Aggregator family | `hermes_cli.model_normalize._AGGREGATOR_PROVIDERS` | `openrouter`, `nous`, `ai-gateway`, `kilocode` | The id is returned vendor-prefixed, before the profile is asked. |
-| Dot-to-hyphen family | `hermes_cli.model_normalize._DOT_TO_HYPHEN_PROVIDERS` | `anthropic` | The id is returned with dots replaced by hyphens, before the profile is asked. |
-| OpenCode family | `hermes_cli.models.opencode_provider_family` | `opencode-zen`, `opencode-go`, and any name starting with those slugs (`opencode-go-fast`) | The vendor prefix is stripped (and, for zen, dots hyphenated) before the profile is asked. |
-| Provider-alias canonicalization | `hermes_cli.model_normalize._normalize_provider_alias` → `hermes_cli.models.normalize_provider` | Hermes' provider-alias table: `local`, `ollama`, `vllm` (all to `custom`), `claude` and `claude-code` (to `anthropic`), `google`, `google-gemini`, `google-ai-studio` (to `gemini`), `kimi` and `moonshot` (to `kimi-coding`), `kilo` and `kilo-code` (to `kilocode`), `fw` and `fireworks-ai` (to `fireworks`), `grok` and `x-ai` (to `xai`), `glm`, `z-ai`, `zhipu` (to `zai`), and many more | The name is canonicalized to a different provider id **before** any profile lookup, so a profile registered under the original name is never reached. |
-| Bundled-name collision | `providers.get_provider_profile` | A group key that equals a bundled provider name (`gemini`, `openai-codex`, …) | The wrap would be registered under the real provider's name and shadow the bundled profile (last-writer-wins). Use the bundled name only as the group's `provider:` value. |
-
-A group name that falls into any of them fails the load with:
-
-```
-model-aliases: provider alias 'opencode-go-fast': this name falls into the OpenCode family, whose normalization never consults provider profiles. Rename it (e.g. a name that does not start with a family slug).
-```
-
-This is the payoff of developer naming. A group name that dodges all five
-mechanisms resolves its aliases on the request path, with no `alias-<provider>`
-indirection, and the guard proves it at load time rather than at runtime. If Hermes
-is not importable the first four are skipped (the bundled-name check still runs).
-
-Because the canonicalization check compares the name with its canonical (lowercased)
-form, **group names must be lowercase**: `OCG-Alias` is reported as "normalized to
-'ocg-alias' before any profile lookup".
-
-### 5. Per-provider resolution
-
-Every target is resolved on its own, against its own catalog:
-
-1. **models.dev** (`https://models.dev/api.json`) is the primary catalog. It supplies
-   release dates, context windows, tool support and modalities. One fetch per process,
-   shared by all targets; a failed fetch is retried after 60 seconds.
-2. **The provider's live `/models` endpoint** (`<base_url>/models`, or the provider's
-   own `models_url`) is fetched when the cache is stale, when an alias is still
-   unresolved, or when the picker forces a refresh. It is required for endpoints that
-   are not on models.dev. The request carries the provider's `Authorization: Bearer`
-   header when the provider exposes a key env var, and a descriptive `User-Agent`
-   (models.dev and several provider endpoints reject the stock Python-urllib agent).
-   The live fetch times out after 3 seconds at startup, and after 8 seconds when the
-   picker forces a refresh.
-
-Both sources merge by id, and models.dev entries win, because they carry the full
-metadata. Live-only ids contribute a thin candidate (id plus context window, if the
-endpoint reports one).
-
-Resolution is per target, so the same slug can resolve to different ids on different
-targets: `glm-latest` resolves against whatever catalog the provider in play
-actually serves.
-
-### 6. Matching
-
-A candidate matches when any of these forms matches any `match` pattern, and no
-`exclude` pattern matches any of them:
-
-| Form | Example |
-| --- | --- |
-| The raw model id | `glm-4.7` |
-| Every `/`-suffix segment of it | `google/gemini-3-flash` also matches `gemini-*` |
-| The provider-prefixed form, when a provider is in play | `opencode-go/glm-4.7` |
-
-The provider-prefixed form uses the **target's registered name**: the real provider
-name for a bundled target, the group key for a name-join custom target.
-
-So `match: ["glm-*"]` catches `glm-4.7`, `z-ai/glm-4.7` and `opencode-go/glm-4.7`
-alike, on every provider. A provider-prefixed pattern (`opencode-go/glm-*`) matches
-the provider-prefixed form, so it keeps working for that provider while the bare
-form would have matched it too. Patterns are shell globs (`fnmatch` syntax): `*`,
-`?`, `[seq]`. An empty `match` never matches.
-
-### 7. Filtering and selection
-
-After matching, a candidate must pass every configured filter:
-
-| Filter | Passes when | Unknown metadata |
-| --- | --- | --- |
-| `filter.minContext` | `context >= minContext` | Fails (an unknown context cannot be verified) |
-| `filter.capabilities.tools` | `tool_call == the requested value` | Fails |
-| `filter.capabilities.input` / `output` | every requested modality is present | Fails |
-| `filter.minAge` | released on or before the cutoff | Passes (no evidence of recency) |
-
-Boundaries are inclusive: a model with exactly `minContext` tokens passes, and a model
-released exactly at the `minAge` cutoff passes.
-
-**Selection.** Survivors are ranked by newest `release_date` first (undated ids sort
-last), then by a natural version key descending (`glm-4.7` > `glm-4.6` > `glm-4`), then
-by id descending. Date is primary so a same-version `-preview` released before its
-base release loses to the base, while a preview of a genuinely newer version still
-wins on its later date.
-
-**Alias independence.** Every alias is resolved on its own against the same candidate
-pool. An alias that matches nothing resolves to nothing and does not affect the
-others.
+| Tier | Key | Decides |
+|---|---|---|
+| 1 (primary) | `release_date` DESC | Newest release wins. ISO dates from models.dev; **undated candidates get `""` → sink to the bottom** |
+| 2 (tiebreak) | `natural_key(id)` DESC | When dates are equal/absent: digit runs compare **numerically**, text runs lexically — `glm-4.7` > `glm-4.6` > `glm-4` (tagged parts so mixed types never raise) |
+| 3 (final) | `id` DESC | Lexicographic, for identical natural keys (`tcl-4` vs `tcl-04` at the same date) |
 
 ## Requirements
 
-- Hermes installed and importable (`hermes_cli`, `providers`, `hermes_constants`). The
-  plugin is loaded by Hermes' own plugin loader.
-- Python 3.11 (the interpreter in Hermes' virtualenv). The plugin uses only the
-  standard library, so there are no third-party dependencies to install.
-- Network access to `https://models.dev/api.json` and to each provider's `/models`
-  endpoint, for cold starts. A warm cache needs no network at all.
-- Write access to `$HERMES_HOME/cache/model-aliases/` (`~/.hermes/cache/model-aliases/`
-  by default) for the resolution cache.
+- No third-party dependencies to install.
 
 ## Install
 
@@ -297,17 +100,15 @@ model_aliases:
     ocg-alias:                    # the provider alias you write in your config
       provider: opencode-go       # reserved: the target's model-slug prefix
       glm-latest:                 # a model alias, a direct sibling of `provider`
-        match: ["opencode-go/glm-*"]
-        exclude: ["*-preview"]
-        filter:
-          minContext: 128000
-          minAge: 48h             # '<n>h' or '<n>d'
+        match: ["glm-*"]
+        exclude: ["*-preview"]    # optional ex: to filter out model preview releases
+        filter:					  # additional optional filters
+          minContext: 128000	  # minimum context window size, valuable for ensuring new releases during long agent runs keep a consistent context size
+          minAge: 48h             # '<n>h' or '<n>d' (if you want a more stable release)
           capabilities:
             tools: true
             input: [text, image]  # every listed modality must be present
             output: [text]
-        select:
-          strategy: latest        # only 'latest' is supported
 
 ```
 
@@ -349,10 +150,6 @@ read as an alias.
 | `filter.capabilities.tools` | boolean | no | Required tool-calling support. |
 | `filter.capabilities.input` | string or list of strings | no | Required input modalities. |
 | `filter.capabilities.output` | string or list of strings | no | Required output modalities. |
-| `select.strategy` | string | no | Must be `latest` if present. |
-
-Pattern lists must not be empty, and every item must be a non-empty string. `select`
-may be omitted; `latest` is the only strategy implemented.
 
 Alias lookup is case-insensitive: `normalize_model_id("GLM-LATEST")` resolves the same
 as `glm-latest`.
