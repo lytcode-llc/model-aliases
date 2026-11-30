@@ -1,8 +1,8 @@
 # model-aliases
 
-Floating model aliases for Hermes.
+Floating model aliases for Hermes. Inspired by opencode-model-aliases.
 
-You declare a stable model id once (`glm-latest`) in config.yaml and the plugin resolves it to the newest matching model your provider. When
+Declare a stable model id once (`glm-latest`) in config.yaml and the plugin resolves it to the newest matching provider model. When
 the provider ships a newer release, no config edits needed.
 
 ## Contents
@@ -69,7 +69,7 @@ Run `hermes plugins install lytcode-llc/model-aliases`
 
 ## What this plugin does that you should know before installing
 
-- **Network calls**: on first resolution (and when a cached resolution goes stale) the plugin fetches the [models.dev](https://models.dev) catalog (a third-party service) and each configured target's `GET /models` endpoint, sending the provider's API key from the environment as a `Bearer` header. Fetches are bounded and concurrent, inside Hermes' plugin-load budget. No network runs at plugin load when no `model_aliases:` section is configured.
+- **Network calls**: on first resolution, when a cached resolution goes stale, and **whenever the `/model` picker forces a refresh** (it re-resolves live even with a fresh cache), the plugin fetches the [models.dev](https://models.dev) catalog (a third-party service) and each configured target's `GET /models` endpoint, sending the provider's API key from the environment as a `Bearer` header. Startup fetches are bounded and concurrent, inside Hermes' plugin-load budget. No network runs at plugin load when no `model_aliases:` section is configured.
 - **Reads**: `~/.hermes/config.yaml` (your model configuration) and the API key named by the target's `key_env`.
 - **Writes**: resolution state and last-known-good metadata under `~/.hermes/cache/model-aliases/` (one file per provider; resolved ids, capability metadata, drift history). Nothing is written outside the plugin's own cache directory.
 - **No** telemetry, usage reporting, shell commands, background processes, or stored credentials (the key is read per fetch and never persisted).
