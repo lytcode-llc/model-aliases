@@ -2,8 +2,7 @@
 
 Floating model aliases for Hermes. Inspired by opencode-model-aliases.
 
-Declare a stable model id once (`glm-latest`) in config.yaml and the plugin resolves it to the newest matching provider model. When
-the provider ships a newer release, no config edits needed.
+Declare a stable model id once (`glm-latest`) in config.yaml and the plugin resolves it to the newest matching provider model. When the provider ships a newer release, no config edits needed.
 
 ## Contents
 
@@ -110,7 +109,7 @@ return survivors[0].id
 
 ## What this plugin does
 
-- **Network calls**: on first resolution, when a cached resolution goes stale, or **whenever `/model` picker is run**, the plugin fetches the [models.dev](https://models.dev) catalog and each configured target's `GET /models` endpoint, sending the provider's API key from the environment as a `Bearer` header. Startup fetches are bounded and concurrent, inside Hermes' plugin-load budget. This only occurs when `model_aliases:` section is configured in config.yaml.
+- **Network calls**: on first resolution, when a cached resolution goes stale, or **whenever `/model` picker is run**, the plugin fetches the [models.dev](https://models.dev) catalog (no credentials are sent to it) and each configured target's `GET /models` endpoint, sending the user's own API key for that target — read from the environment variable that target names (`key_env`) — as a `Bearer` header to that target only. Startup fetches are bounded and concurrent, inside Hermes' plugin-load budget. This only occurs when `model_aliases:` section is configured in config.yaml.
 - **Reads**: `~/.hermes/config.yaml` and the API key named by the target's `key_env`.
 - **Writes**: resolution state and metadata under `~/.hermes/cache/model-aliases/` (one file per provider; resolved ids, capability metadata, drift history).
 - **No** telemetry, usage reporting, shell commands, background processes, or stored credentials (the key is read per fetch and never persisted).

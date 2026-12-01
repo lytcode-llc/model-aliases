@@ -7,3 +7,8 @@ _screenshot*.png
 
 # Agent plan
 PLAN.md
+
+# Catalog submission working drafts (kept locally until the upstream PR merges)
+plugin-catalog-entry.yaml
+plugin-catalog/
+PLUGIN_CATALOG_PR.md
