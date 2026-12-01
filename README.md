@@ -18,8 +18,6 @@ the provider ships a newer release, no config edits needed.
 - [Troubleshooting](#troubleshooting)
 - [Cache and drift](#cache-and-drift)
 - [Failure policy](#failure-policy)
-- [Limitations](#limitations)
-- [Development](#development)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -123,7 +121,7 @@ A mapping of group key to group body.
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| *group key* | string | yes | The provider alias you choose. Avoid the names listed in [group names to avoid](#group-names-to-avoid). |
+| *group key* | string | yes | The provider alias you choose. Avoid the names listed in [provider alias names to avoid](#provider-alias-names-to-avoid). |
 | `provider` | string | yes | The model-slug prefix identifying the target provider. Resolved through the [slug-prefix ladder](#the-slug-prefix-ladder). |
 | *alias slug* | mapping | at least one | An alias spec, as a direct sibling of `provider`. |
 
@@ -256,35 +254,15 @@ The plugin always answers on the provider profile: on every provider it wraps,
 Hermes' generic normalization, `normalize_model_for_provider()`, asks that profile for
 most providers, but a few families return before they do:
 
-| Family | What `normalize_model_for_provider()` returns |
+| Providers | What `normalize_model_for_provider()` returns |
 | --- | --- |
 | `openrouter`, `nous`, `ai-gateway`, `kilocode` | The vendor-prefixed id (`z-ai/glm-latest`). |
 | `opencode-go`, `opencode-zen` | The name unchanged. (A custom provider whose name starts with a family slug, e.g. `opencode-go-bridge`, early-returns the same way.) |
 | `anthropic` | The name with dots replaced by hyphens. |
 
-On those providers the alias id is still translated when you pick it in `/model`,
-because the picker calls the profile directly. The paths that go through the generic
-normalization (`model.default`, the auxiliary tasks, the fallbacks, delegation) need
-the **group name** instead of the real provider name, because the real name
-early-returns before the profile is consulted:
+#### Provider alias names to avoid
 
-```yaml
-model:
-  provider: ocg-alias          # NOT opencode-go: early-return family
-  default: glm-latest          # resolves on the request path
-
-auxiliary.anything:
-  provider: ocg-alias
-  model: glm-latest
-```
-
-On families that do ask the profile (gemini, groq, bedrock, custom endpoints, and so
-on) the real provider name works directly, and so does the group name.
-
-#### Group names to avoid
-
-These names are ones Hermes rewrites or skips before it asks your provider profile, so a
-group registered under them would never be reached:
+These provider names won’t resolve because Hermes’ doesn’t resolve them using the same logic as other providers:
 
 | Don't use | Because |
 | --- | --- |
@@ -294,50 +272,29 @@ group registered under them would never be reached:
 | `local`, `ollama`, `vllm` | rewritten to `custom` |
 | `fw`, `claude`, `google`, `kilo` | rewritten to `fireworks`, `anthropic`, `gemini`, `kilocode` |
 
-Anything else is fine. A group name that is rejected fails the load in both tolerant and
-strict mode, and the error message names the reason.
+A group name that is rejected fails the load in both tolerant and strict mode, and the error message names the reason.
 
 ### Live example
 
-A real configuration uses the group `ocg-alias` over the `opencode-go` provider, with
-seven aliases in the group:
+A real configuration uses the group `ocg-alias` over the `opencode-go` provider:
 
 ```yaml
 model_aliases:
   provider_alias_to_many_model_aliases:
     ocg-alias:
       provider: opencode-go
-      glm-latest:
-        match: ["opencode-go/glm-*"]
       glm-flash-latest:
-        match: ["opencode-go/glm-*-flash"]
+        match: ["glm-*-flash"]
       kimi-code-latest:
-        match: ["opencode-go/kimi-*-code"]
+        match: ["kimi-*-code"]
       mimo-pro-latest:
-        match: ["opencode-go/mimo-*-pro"]
-      mimo-flash-latest:
-        match: ["opencode-go/mimo-*-flash"]
-      minimax-latest:
-        match: ["opencode-go/minimax-*"]
-      minimax-flash-latest:
-        match: ["opencode-go/minimax-*-flash"]
+        match: ["mimo-*-pro"]
 ```
-
-They resolve like this, and all seven resolve through the request-path seam
-(`normalize_model_for_provider('glm-latest', 'ocg-alias')` returns `glm-5.3-flash`):
-
-```
-model-aliases: opencode-go resolved {'glm-latest': 'glm-5.3-flash', 'glm-flash-latest': 'glm-5.3-flash', 'kimi-code-latest': 'kimi-k2.7-code', 'mimo-pro-latest': 'mimo-v2.6-pro', 'mimo-flash-latest': 'mimo-v2.6-flash', 'minimax-latest': 'minimax-m3.1-flash-free', 'minimax-flash-latest': 'minimax-m3.1-flash'}
-```
-
-The `/model` picker for that provider shows the 50 real ids it serves plus the 7 alias
-ids on top.
-
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `model-aliases: provider alias 'opencode-go-fast': this name falls into the OpenCode family, whose normalization never consults provider profiles. Rename it (e.g. a name that does not start with a family slug).` | The group name falls into one of the guarded mechanisms: an early-return family, or provider-alias canonicalization. | Rename the group. The message names the family, so the fix is unambiguous. See [group names to avoid](#group-names-to-avoid). |
+| `model-aliases: provider alias 'opencode-go-fast': this name falls into the OpenCode family, whose normalization never consults provider profiles. Rename it (e.g. a name that does not start with a family slug).` | The group name falls into one of the guarded mechanisms: an early-return family, or provider-alias canonicalization. | Rename the group. The message names the family, so the fix is unambiguous. See [provider alias names to avoid](#provider-alias-names-to-avoid). |
 | `model-aliases: provider alias 'ocg-alias': slug prefix 'opencode-go' matches no bundled provider and no custom_providers entry` | The group's `provider` prefix matches nothing. | Fix the prefix, or join the group to a `custom_providers` entry by name. See [the slug-prefix ladder](#the-slug-prefix-ladder). |
 | `model-aliases: provider 'opencode-go': alias(es) 'glm-latest' matched no models (check match globs against the catalog)` | No candidate matched `match`, or every candidate was excluded or filtered out. | Turn on `debug: true` and check the resolved map. Widen `match`, drop an over-strict `exclude`, or relax `filter` (unknown context or tool support fails a requirement). |
 | `model-aliases: alias 'glm-latest' matched no models on 'opencode-go'` | The alias is known but resolved to nothing on this provider. Logged once per (provider, alias) pair, the first time the alias is looked up there. | Same as above: the glob matches nothing this provider serves. |
@@ -388,117 +345,111 @@ named after the target, for example `opencode-go.json`:
   next start resolves from scratch.
 
 **Warm cache.** A cached resolution is reused without any network call when it is
-younger than `refresh_seconds` and it resolves every configured alias. Otherwise the
-plugin re-resolves.
+younger than `refresh_seconds`.
 
 **Last-known-good.** If a re-resolution fails (network error, endpoint down), the
-previous mapping is kept and used. An alias that has never resolved is reported as an
-error instead.
+previous mapping is kept and used. An alias that hasn't resolved is reported as an error.
 
-**Drift.** When a re-resolution picks a different model for an alias, the change is
-logged and recorded in the cache history. The same alias can drift at most once per
-resolution.
+**Drift.** When a re-resolution picks a different model for an alias, the change is logged and recorded in the cache history. The same alias can drift at most once per resolution.
 
 To force a re-resolution, delete the cache file, or lower `refresh_seconds` and wait for
-it to expire. The `/model` picker also forces a live refresh, and a failed refresh never
-wipes a good snapshot.
-
-To see the drift lines, read the Hermes logs (`hermes logs`, i.e.
-`~/.hermes/logs/agent.log`) and look for the `model-aliases` logger.
+it to expire. The `/model` picker also forces a live refresh.
 
 ## Failure policy
 
-- **Tolerant (default).** A target that cannot be served, or an alias that cannot be resolved on it, is logged as an error to .hermes/log/agent.log. The other targets still register, and a
+- **Tolerant (default).** An alias that cannot be resolved on it, is logged as an error to .hermes/log/agent.log. The other targets still register, and a
   previously resolved alias keeps its last-known-good value.
-- **Strict (`strict: true`).** Any of those failures raises an error during plugin load. Nothing is registered, and Hermes reports the failed import.
+- **Strict (`strict: true`).** Any failures raises an error during plugin load. Nothing is registered, and Hermes reports the failed import.
 - **Config errors** (unknown key, wrong type, empty pattern list) are always logged in the UI and agent.log. The message names the exact key path. For example, `model-aliases: invalid config: provider_alias_to_many_model_aliases.ocg-alias.glm-latest.filter.minContext: expected a positive integer`.
-- **The naming guard** is not affected by `strict`. A group name that Hermes would never
-  route to a provider profile fails the load in both modes, because the name cannot work
-  at runtime and silently so.
-
-## Limitations
-
-- There is deliberately no `pin` option. A pinned alias is just a model id, and
-  `model.default` already covers that without this plugin. A pin would also freeze the
-  one thing this plugin exists to keep fluid.
-- On the provider families listed in
-  [Several providers don't normalize model ID's](#several-providers-dont-normalize-model-ids),
-  `model.default`, the auxiliary tasks, the fallbacks and delegation need the group
-  name (the real name keeps the literal alias id; `/model` resolves it).
-- The group name forfeits the family's real-id repairs: under a group over the
-  `anthropic` provider a dotted id (`claude-3.5-sonnet`) is no longer hyphenated, and
-  under a group over the `opencode-go` provider a vendor-prefixed id
-  (`z-ai/glm-5.3-flash`) is no longer stripped. Use the real provider name for those
-  concrete ids.
-- `x_search.model` is not normalized, see [Support matrix](#support-matrix).
-- An **auxiliary task explicitly set to an alias** would send the alias on the wire (aux builds requests outside the chat_completions transport). Use a concrete id or `auto` (which picks the profile's concrete `default_aux_model`) for aux tasks — the recommended setup anyway.
-- Targets whose api_mode is **not** `chat_completions` (e.g. `anthropic_messages`) have no transport hook: they keep wire-first normalization, so their setup adopt shows the resolved id (identity not preserved there).
-- The `tts:` and `stt:` blocks carry their own provider and model ids. They do not go
-  through the provider-profile seam, so alias slugs are not resolved there. Use a
-  concrete model id.
-- A provider block that fetches its key with `key_cmd` gives this plugin no env var to
-  use. Declare `key_env` on the block instead.
-- Alias display names are not customizable. The picker shows the alias id.
-- Live-only model ids carry no release date, so they sort behind dated catalog models.
-- A group alias and a global alias with the same slug are two different rules: the
-  group rule applies to the group's target and overrides the global rule there, the
-  global rule applies to every other wrapped provider.
-- The config is read at plugin import. Restart Hermes after changing it.
-
-## Development
-
-The naming guard runs on public Hermes APIs only (catalog rule 9). Its frozen
-mirror of Hermes' early-return families (`_AGGREGATORS`, `_DOT_TO_HYPHEN` in
-`model_aliases/plugin.py`) is kept in sync by `tests/test_naming_guard_drift.py`,
-which imports Hermes' private lists — the catalog scanner exempts tests, so
-runtime code stays warning-free while drift still fails the suite.
-
-
-```bash
-python3 -m pytest tests/ -q                                   # 144 unit tests, no Hermes needed
-MODEL_ALIASES_SMOKE_HOME=$(mktemp -d) ~/.hermes/hermes-agent/venv/bin/python tests/integration_smoke.py
-```
-
-The smoke test loads the plugin exactly the way Hermes does (real loader, real provider
-registry, isolated `HERMES_HOME`, no network) and asserts that the group profile
-registers under the developer's chosen name, that an alias resolves through it, that
-concrete ids pass through untouched, that the picker catalog holds real ids plus alias
-ids, that the request-path seam `normalize_model_for_provider()` resolves through the
-group name, that the three early-return families behave as documented, that the naming
-guard rejects an early-return group name, and that strict mode fails the load loudly.
-
-Layout:
-
-- `model_aliases/config.py` parses the `model_aliases:` section into typed dataclasses and
-  rejects unknown keys. Pure.
-- `model_aliases/resolver.py` matches, filters and selects. Pure.
-- `model_aliases/catalog.py` sources candidates from models.dev and live `/models`. Owns
-  all network access, behind the `_fetch_json` seam so tests can stub it.
-- `model_aliases/state.py` owns the on-disk cache and drift history. Pure.
-- `model_aliases/plugin.py` is the Hermes seam: config loading, target discovery, the
-  slug-prefix ladder, the naming guard, resolution, wrapping, registration.
-- `model_aliases/profile.py` wraps a provider profile and builds the `ProviderProfile` of
-  a custom entry.
 
 ## Contributing
 
-Bugs and pull requests are welcome.
+Bugs and pull requests are welcome. By contributing you agree that your contributions
+are licensed under the MIT License (see [License](#license)).
 
-- **Reporting a bug.** Include your Hermes version, the relevant part of your
-  `model_aliases:` section (redact keys and URLs), the plugin log lines (`hermes logs`,
-  logger `model-aliases`), and the resolved map from the cache file if it exists. A
-  failing `match` glob against a known catalog is the most useful thing to include.
-- **Submitting a pull request.** Branch from `main`, keep the change focused, and make
-  sure both test commands pass before opening it. New behavior needs a unit test; changes
-  to the Hermes seam need the smoke test updated too.
-- **Code standards.** `config.py`, `resolver.py` and `state.py` stay pure: no network, no
-  filesystem, no Hermes imports. `catalog.py` owns all network access (models.dev and live
-  `/models`) behind the `_fetch_json` seam so tests can stub it. The Hermes seams stay in
-  `plugin.py` and `profile.py`. Keep `normalize_model_id()` free of I/O, it is on the hot
-  path. Import Hermes' family lists and alias tables, never duplicate them: the naming
-  guard must stay true when Hermes changes. Use type hints and a module docstring that
-  states the contract, keep error messages actionable (they name the offending key path),
-  and follow the existing frozen-dataclass and pure-function style.
+### Reporting a bug
+
+Open a [GitHub issue](https://github.com/lytcode-llc/model-aliases/issues) and include:
+
+- your OS, Python version and `hermes --version` output
+- the relevant part of your `model_aliases:` section (redact keys and URLs)
+- the plugin log lines (`hermes logs`, logger `model-aliases`) and the full traceback
+- steps to reproduce
+- the resolved map from the cache file, if it exists
+
+A failing `match` glob against a known catalog is the most useful thing to include.
+
+Check the open and closed issues before opening a new one, so a fix already in flight is
+not duplicated. For a security vulnerability, report it privately to
+security@nousresearch.com instead of a public issue.
+
+### Submitting a pull request
+
+- **Branch from `main`** and name it `fix/…`, `feat/…`, `docs/…`, `test/…` or
+  `refactor/…` followed by a short description.
+- **Keep the change focused**: one logical change per pull request.
+- **Run the tests** before opening it:
+
+  ```bash
+  python -m pytest tests/ -q
+  MODEL_ALIASES_SMOKE_HOME=$(mktemp -d) python tests/integration_smoke.py
+  hermes plugins validate .
+  ```
+
+  The smoke test imports the installed Hermes, so run it with the interpreter Hermes
+  itself uses (`~/.hermes/hermes-agent/venv/bin/python`, or any Python where `hermes_cli`
+  and `providers` are importable).
+
+- **Test manually**: start Hermes and exercise the path you changed. A code change
+  only takes effect after `hermes gateway restart`, since plugins are discovered once
+  per process.
+- **Check cross-platform impact**: consider macOS, Linux, WSL2 and native Windows.
+  Never assume Unix paths.
+- **New behavior needs a unit test**; changes to the Hermes seam need the smoke test
+  updated too. A new configuration key needs a row in the configuration reference.
+- **In the description**, say what changed and why, how to test it, which platforms you
+  tested on, and reference any related issue.
+
+### Commit messages
+
+Conventional Commits:
+
+```
+<type>(<scope>): <description>
+```
+
+| Type | Use for |
+| --- | --- |
+| `fix` | Bug fixes |
+| `feat` | New features |
+| `docs` | Documentation |
+| `test` | Tests |
+| `refactor` | Code restructuring |
+| `chore` | Build, CI, dependency updates |
+
+### Code standards
+
+- **PEP 8**, with practical exceptions. Comments only where they explain non-obvious
+  intent, trade-offs or API quirks.
+- **Catch specific exceptions.** Use `logger.warning()` / `logger.error()` with
+  `exc_info=True` for unexpected errors, and name the offending key path in the
+  message so it is actionable.
+- **Profile-safe paths**: never hardcode `~/.hermes`. Use `get_hermes_home()` from
+  `hermes_constants` for code paths and `display_hermes_home()` for user-facing
+  messages.
+- `config.py`, `resolver.py` and `state.py` stay pure: no network, no filesystem, no
+  Hermes imports. `catalog.py` owns all network access (models.dev and live
+  `/models`) behind the `_fetch_json` seam so tests can stub it. The Hermes seams stay
+  in `plugin.py` and `profile.py`. Keep `normalize_model_id()` free of I/O, it is on
+  the hot path.
+- The naming guard mirrors Hermes' early-return families as frozen literals
+  (`_AGGREGATORS`, `_DOT_TO_HYPHEN` in `model_aliases/plugin.py`) and stays on public
+  APIs only. `tests/test_naming_guard_drift.py` fails if Hermes changes those
+  families — update the literals and bump the pin in the same pull request. Do not
+  import Hermes' private lists at runtime; that is what the catalog admission check
+  flags.
+- Use type hints and a module docstring that states the contract, and follow the
+  existing frozen-dataclass and pure-function style.
 
 ## License
 
