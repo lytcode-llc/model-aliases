@@ -17,7 +17,7 @@ the provider ships a newer release, no config edits needed.
 - [Support matrix](#support-matrix)
 - [Troubleshooting](#troubleshooting)
 - [Cache and drift](#cache-and-drift)
-- [Failure policy](#failure-policy)
+- [How failures are handled](#how-failures-are-handled)
 - [Contributing](#contributing)
 - [License](#license)
 
