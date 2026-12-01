@@ -123,7 +123,7 @@ A mapping of group key to group body.
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| *group key* | string | yes | The provider alias you choose. Must not fall into an early-return family or be rewritten by provider-alias canonicalization, see [the naming guard](#the-naming-guard). |
+| *group key* | string | yes | The provider alias you choose. Avoid the names listed in [group names to avoid](#group-names-to-avoid). |
 | `provider` | string | yes | The model-slug prefix identifying the target provider. Resolved through the [slug-prefix ladder](#the-slug-prefix-ladder). |
 | *alias slug* | mapping | at least one | An alias spec, as a direct sibling of `provider`. |
 
@@ -236,7 +236,7 @@ The drift is also recorded in the cache file, see [Cache and drift](#cache-and-d
 
 ## Support matrix
 
-Where an alias id can be used, verified against the Hermes call sites:
+Where an alias id can be used in config.yaml:
 
 | Config surface | Resolves | Notes |
 | --- | --- | --- |
@@ -248,11 +248,10 @@ Where an alias id can be used, verified against the Hermes call sites:
 | `custom_providers[].model` | yes | Custom entries are wrapped like bundled providers, so their default model id is normalized too, and an alias slug is resolved through the wrap. |
 | `x_search.model` | no | The x_search tool calls xAI directly with the literal id, outside the provider profile seam. Use a concrete xAI model id there. |
 
-### Provider families that never reach a profile
+### Several providers don't normalize model ID's
 
 The plugin always answers on the provider profile: on every provider it wraps,
-`normalize_model_id()` returns the resolved id and `fetch_models()` lists the real ids
-plus the alias ids.
+`normalize_model_id()` returns the resolved id and `fetch_models()` lists the real ids plus the alias ids.
 
 Hermes' generic normalization, `normalize_model_for_provider()`, asks that profile for
 most providers, but a few families return before they do:
@@ -282,27 +281,21 @@ auxiliary.anything:
 On families that do ask the profile (gemini, groq, bedrock, custom endpoints, and so
 on) the real provider name works directly, and so does the group name.
 
-#### The naming guard
+#### Group names to avoid
 
-The **naming guard** makes the group name safe by construction: at load, the plugin
-rejects any group name that Hermes would route away from a provider profile, so a
-group name that exists always reaches the profile. A rejected name fails the load in
-both tolerant and strict mode, and the message names the reason.
+These names are ones Hermes rewrites or skips before it asks your provider profile, so a
+group registered under them would never be reached:
 
-Two mechanisms are guarded:
+| Don't use | Because |
+| --- | --- |
+| `opencode-go`, `opencode-zen`, `opencode-*` | the OpenCode family is skipped |
+| `openrouter`, `nous`, `ai-gateway`, `kilocode` | the aggregator families are skipped |
+| `anthropic` | dots become hyphens — the name is rewritten |
+| `local`, `ollama`, `vllm` | rewritten to `custom` |
+| `fw`, `claude`, `google`, `kilo` | rewritten to `fireworks`, `anthropic`, `gemini`, `kilocode` |
 
-- **Early-return families** — the three families in the table above. The `opencode-`
-  prefix is matched conservatively, so any name starting with `opencode-` is rejected
-  (for example `opencode-go-bridge`).
-- **Provider-alias canonicalization** — names Hermes rewrites before any profile
-  lookup, so a profile registered under that name would never be reached. Examples:
-  `local` → `custom`, `fw` → `fireworks`, `claude` → `anthropic`, `kilo` → `kilocode`.
-
-A name is also rejected when it is not already lowercase and trimmed, because Hermes
-normalizes it that way before the lookup.
-
-Rename the group to a name that is not affected; the error message names the family,
-so the fix is unambiguous.
+Anything else is fine. A group name that is rejected fails the load in both tolerant and
+strict mode, and the error message names the reason.
 
 ### Live example
 
@@ -344,7 +337,7 @@ ids on top.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `model-aliases: provider alias 'opencode-go-fast': this name falls into the OpenCode family, whose normalization never consults provider profiles. Rename it (e.g. a name that does not start with a family slug).` | The group name falls into one of the guarded mechanisms: an early-return family, or provider-alias canonicalization. | Rename the group. The message names the family, so the fix is unambiguous. See [the naming guard](#the-naming-guard). |
+| `model-aliases: provider alias 'opencode-go-fast': this name falls into the OpenCode family, whose normalization never consults provider profiles. Rename it (e.g. a name that does not start with a family slug).` | The group name falls into one of the guarded mechanisms: an early-return family, or provider-alias canonicalization. | Rename the group. The message names the family, so the fix is unambiguous. See [group names to avoid](#group-names-to-avoid). |
 | `model-aliases: provider alias 'ocg-alias': slug prefix 'opencode-go' matches no bundled provider and no custom_providers entry` | The group's `provider` prefix matches nothing. | Fix the prefix, or join the group to a `custom_providers` entry by name. See [the slug-prefix ladder](#the-slug-prefix-ladder). |
 | `model-aliases: provider 'opencode-go': alias(es) 'glm-latest' matched no models (check match globs against the catalog)` | No candidate matched `match`, or every candidate was excluded or filtered out. | Turn on `debug: true` and check the resolved map. Widen `match`, drop an over-strict `exclude`, or relax `filter` (unknown context or tool support fails a requirement). |
 | `model-aliases: alias 'glm-latest' matched no models on 'opencode-go'` | The alias is known but resolved to nothing on this provider. Logged once per (provider, alias) pair, the first time the alias is looked up there. | Same as above: the glob matches nothing this provider serves. |
@@ -357,7 +350,7 @@ ids on top.
 | Plugin does not load and Hermes reports an import error | `strict: true` and something failed: an unknown provider, an unresolvable alias, or a custom entry whose model alias resolved to nothing. | Read the message, it names the provider and the alias. Fix the cause, or set `strict: false` to degrade instead. |
 | `model-aliases: invalid config: <path>: <message>` | A typo or a wrong type in the `model_aliases:` section. | Fix the key path named in the message. Nothing is registered until it is valid. |
 | `unknown provider 'x' (not bundled, not under custom_providers/providers:)` | The provider name is neither a bundled provider nor a block under `custom_providers:` or `providers:`. | Add the block with an endpoint and reference it by that name, or point a group at it. |
-| The provider receives the alias id itself (`glm-latest`) instead of the resolved model | The provider family returns before Hermes asks the provider profile (aggregators, `opencode-*`, `anthropic`). | Use the group name in that block (`provider: ocg-alias`), or pick the alias in `/model`. See [Provider families that never reach a profile](#provider-families-that-never-reach-a-profile). |
+| The provider receives the alias id itself (`glm-latest`) instead of the resolved model | The provider family returns before Hermes asks the provider profile (aggregators, `opencode-*`, `anthropic`). | Use the group name in that block (`provider: ocg-alias`), or pick the alias in `/model`. See [Several providers don't normalize model ID's](#several-providers-dont-normalize-model-ids). |
 | The new alias is ignored | The config is read at plugin import only. | Restart Hermes after editing `model_aliases:`. |
 | `hermes doctor` does not show the provider as configured | The provider exposes no key env var (`key_env` unset, or the bundled provider has no non-URL env var). | Set `key_env` on the provider block. The wrapper carries the provider's own credential env var into the wrapped profile, so nothing else changes. |
 
@@ -429,7 +422,7 @@ To see the drift lines, read the Hermes logs (`hermes logs`, i.e.
   `model.default` already covers that without this plugin. A pin would also freeze the
   one thing this plugin exists to keep fluid.
 - On the provider families listed in
-  [Provider families that never reach a profile](#provider-families-that-never-reach-a-profile),
+  [Several providers don't normalize model ID's](#several-providers-dont-normalize-model-ids),
   `model.default`, the auxiliary tasks, the fallbacks and delegation need the group
   name (the real name keeps the literal alias id; `/model` resolves it).
 - The group name forfeits the family's real-id repairs: under a group over the
