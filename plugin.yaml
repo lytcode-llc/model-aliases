@@ -2,5 +2,5 @@ name: model-aliases
 kind: model-provider
 version: 1.0.0
 description: Floating model aliases — stable ids that resolve to the newest matching model at startup
-author: paulchason
+author: Lytcode LLC
 requires_hermes: ">=0.23.1"

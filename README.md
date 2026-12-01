@@ -355,12 +355,11 @@ previous mapping is kept and used. An alias that hasn't resolved is reported as 
 To force a re-resolution, delete the cache file, or lower `refresh_seconds` and wait for
 it to expire. The `/model` picker also forces a live refresh.
 
-## Failure policy
+## How failures are handled
 
-- **Tolerant (default).** An alias that cannot be resolved on it, is logged as an error to .hermes/log/agent.log. The other targets still register, and a
-  previously resolved alias keeps its last-known-good value.
-- **Strict (`strict: true`).** Any failures raises an error during plugin load. Nothing is registered, and Hermes reports the failed import.
-- **Config errors** (unknown key, wrong type, empty pattern list) are always logged in the UI and agent.log. The message names the exact key path. For example, `model-aliases: invalid config: provider_alias_to_many_model_aliases.ocg-alias.glm-latest.filter.minContext: expected a positive integer`.
+- **Tolerant (default).** An alias that cannot be resolved is logged as an error to .hermes/log/agent.log. 
+- **Strict (`strict: true`).** Any failure raises an error during plugin load. Nothing is registered, and Hermes reports the failed import.
+- **Config errors** (i.e. unknown key, wrong type, empty pattern list) are always logged in the UI and agent.log.
 
 ## Contributing
 
@@ -379,7 +378,7 @@ Open a [GitHub issue](https://github.com/lytcode-llc/model-aliases/issues) and i
 
 A failing `match` glob against a known catalog is the most useful thing to include.
 
-Check the open and closed issues before opening a new one, so a fix already in flight is not duplicated. For a security vulnerability, report it privately to security@nousresearch.com instead of a public issue.
+Check the open and closed issues before opening a new one. For a security vulnerability, report it privately to security@nousresearch.com instead of a public issue.
 
 ### Submitting a pull request
 
@@ -427,4 +426,4 @@ Conventional Commits:
 
 ## License
 
-[MIT](LICENSE) - Copyright (c) 2026 Paul Chason.
+[MIT](LICENSE) - Copyright (c) 2026 Lytcode LLC.
