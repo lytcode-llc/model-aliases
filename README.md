@@ -13,7 +13,6 @@ the provider ships a newer release, no config edits needed.
 - [Install](#install)
 - [Configuration reference](#configuration-reference)
 - [Setup](#setup)
-- [Troubleshooting](TROUBLESHOOTING.md)
 - [Cache and drift](#cache-and-drift)
 - [How failures are handled](#how-failures-are-handled)
 - [Contributing](#contributing)
@@ -392,7 +391,7 @@ Conventional Commits:
 
 ---
 
-More symptom → cause → fix entries live in [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+Plugin not working? See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 ## License
 
