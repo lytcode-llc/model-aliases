@@ -1,6 +1,6 @@
 """Shared pytest scaffolding.
 
-Loads the repo root on sys.path so tests can ``import model_aliases.<mod>``
+Loads the repo root on sys.path so tests can ``import model_release_aliases.<mod>``
 directly as a top-level package (the same modules Hermes loads via its plugin
 loader, minus the root ``__init__.py`` registration side effect).
 """

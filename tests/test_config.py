@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from model_aliases.config import ConfigError, parse
+from model_release_aliases.config import ConfigError, parse
 
 
 def _full() -> dict:
@@ -96,7 +96,7 @@ def test_wrap_all_key_rejected():
 
 
 def test_unknown_top_level_key():
-    _expect_error("model_aliases", {"stric": True})
+    _expect_error("model_release_aliases", {"stric": True})
 
 
 def test_unknown_group_key():

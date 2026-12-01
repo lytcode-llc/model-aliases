@@ -6,8 +6,8 @@ from datetime import date
 
 import pytest
 
-from model_aliases.config import AliasSpec
-from model_aliases.resolver import (
+from model_release_aliases.config import AliasSpec
+from model_release_aliases.resolver import (
     Candidate,
     candidate_matches,
     make_candidate,
@@ -221,8 +221,8 @@ def test_make_candidate_rejects_bad_entries():
 
 def test_provider_prefixed_pattern_matches():
     """v1-style patterns (provider-prefixed) keep working when a provider is given."""
-    from model_aliases.config import AliasSpec
-    from model_aliases.resolver import Candidate, resolve_aliases
+    from model_release_aliases.config import AliasSpec
+    from model_release_aliases.resolver import Candidate, resolve_aliases
 
     spec = AliasSpec(match=("opencode-go/glm-*",))
     out = resolve_aliases(

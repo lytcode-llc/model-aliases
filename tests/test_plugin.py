@@ -9,11 +9,11 @@ import types
 
 import pytest
 
-from model_aliases import plugin as plugin_mod
-from model_aliases import state
-from model_aliases.catalog import ProviderDescriptor
-from model_aliases.config import AliasSpec, ConfigError, ProviderGroup, parse
-from model_aliases.plugin import (
+from model_release_aliases import plugin as plugin_mod
+from model_release_aliases import state
+from model_release_aliases.catalog import ProviderDescriptor
+from model_release_aliases.config import AliasSpec, ConfigError, ProviderGroup, parse
+from model_release_aliases.plugin import (
     TargetError,
     early_return_reason,
     register_all,
@@ -205,7 +205,7 @@ def test_resolve_drift_logged_and_recorded(tmp_path, monkeypatch, models_dev, ca
     monkeypatch.setattr(plugin_mod, "fetch_live_ids", lambda desc, timeout=3.0: None)
     cfg = parse(_cfg_raw_groups())
     alias_map = dict(cfg.groups["ocg-alias"].aliases)
-    with caplog.at_level(logging.WARNING, logger="model-aliases"):
+    with caplog.at_level(logging.WARNING, logger="model-release-aliases"):
         resolved, _c, _r, _ri = resolve_target(cfg, "targetco", _desc(), tmp_path, alias_map)
     assert resolved["fast"] == "tcl-4.1"
     assert any("tcl-3.5 -> tcl-4.1" in r.message for r in caplog.records), caplog.records
@@ -227,7 +227,7 @@ def test_resolve_tolerant_logs_error_on_unresolved(tmp_path, monkeypatch, caplog
     monkeypatch.setattr(plugin_mod, "fetch_live_ids", lambda desc, timeout=3.0: None)
     cfg = parse(_cfg_raw_groups())
     alias_map = dict(cfg.groups["ocg-alias"].aliases)
-    with caplog.at_level(logging.ERROR, logger="model-aliases"):
+    with caplog.at_level(logging.ERROR, logger="model-release-aliases"):
         resolved, _c, _r, _ri = resolve_target(cfg, "targetco", _desc(), tmp_path, alias_map)
     assert resolved == {}
     assert any("fast" in r.message and "no models" in r.message for r in caplog.records)
@@ -324,7 +324,7 @@ def test_register_all_strict_registers_nothing_with_ghost_group(
 def test_register_all_config_error_fails_loudly(tmp_path, monkeypatch, stub_providers, caplog):
     """Invalid config must RAISE so Hermes surfaces the load failure (startup
     warning / `hermes plugins`) — a log-only path was invisible in the TUI."""
-    with caplog.at_level(logging.ERROR, logger="model-aliases"):
+    with caplog.at_level(logging.ERROR, logger="model-release-aliases"):
         with pytest.raises(ConfigError, match="invalid config"):
             _run_register_all(monkeypatch, tmp_path, {"provider_alias_to_many_model_aliases": {"a": "bad"}})
     assert stub_providers == []
@@ -378,7 +378,7 @@ def test_register_all_custom_entry_alias_model_warning(
             },
         ],
     }
-    with caplog.at_level(logging.ERROR, logger="model-aliases"):
+    with caplog.at_level(logging.ERROR, logger="model-release-aliases"):
         _run_register_all(monkeypatch, tmp_path, raw, full)
 
     assert len(stub_providers) == 1
@@ -438,7 +438,7 @@ def test_register_all_custom_entry_alias_model_resolves_silently(
             },
         ],
     }
-    with caplog.at_level(logging.ERROR, logger="model-aliases"):
+    with caplog.at_level(logging.ERROR, logger="model-release-aliases"):
         _run_register_all(monkeypatch, tmp_path, raw, full)
 
     assert len(stub_providers) == 1
@@ -479,7 +479,7 @@ def test_register_all_custom_entry_alias_default_model_warning(
             },
         ],
     }
-    with caplog.at_level(logging.ERROR, logger="model-aliases"):
+    with caplog.at_level(logging.ERROR, logger="model-release-aliases"):
         _run_register_all(monkeypatch, tmp_path, raw, full)
 
     assert len(stub_providers) == 1
@@ -538,7 +538,7 @@ def test_register_all_custom_entry_alias_default_model_resolves_silently(
             },
         ],
     }
-    with caplog.at_level(logging.ERROR, logger="model-aliases"):
+    with caplog.at_level(logging.ERROR, logger="model-release-aliases"):
         _run_register_all(monkeypatch, tmp_path, raw, full)
 
     assert len(stub_providers) == 1
@@ -622,13 +622,178 @@ def test_ladder_prefix_boundary(tmp_path, monkeypatch, stub_providers, caplog):
 
 
 def test_register_all_no_config_registers_hidden_fallback(tmp_path, monkeypatch, stub_providers, caplog):
-    """No model_aliases section: register ONE inert hidden profile (catalog
+    """No model_release_aliases section: register ONE inert hidden profile (catalog
     capability-probe contract) and warn why nothing resolves."""
-    with caplog.at_level(logging.WARNING, logger="model-aliases"):
+    with caplog.at_level(logging.WARNING, logger="model-release-aliases"):
         _run_register_all(monkeypatch, tmp_path, {})
     assert len(stub_providers) == 1
     p = stub_providers[0]
-    assert p.name == "model-aliases"
+    assert p.name == "model-release-aliases"
     assert getattr(p, "hidden", False) is True
     assert getattr(p, "supports_model_listing", True) is False
-    assert any("model_aliases" in r.message for r in caplog.records)
+    assert any("model_release_aliases" in r.message for r in caplog.records)
+
+
+# --- native model_aliases: composition ---------------------------------------
+
+
+def test_native_alias_composition_resolves_silently(
+    tmp_path, monkeypatch, stub_providers, models_dev, caplog
+):
+    """A Hermes-native model_aliases entry pointing at our group with a slug
+    that resolves: the composition works, registration is silent."""
+    monkeypatch.setattr(plugin_mod, "_memo_models_dev", lambda: models_dev)
+    monkeypatch.setattr(plugin_mod, "fetch_live_ids", lambda desc, timeout=3.0: None)
+
+    raw = {
+        "provider_alias_to_many_model_aliases": {
+            "work": {"provider": "work", "fast": {"match": ["vendor/fast-*"]}},
+        },
+    }
+    full = {
+        "custom_providers": [
+            {"name": "work", "api": "http://work.example/v1", "catalog_provider": "aggco"},
+        ],
+        "model_aliases": {"glmish": {"model": "fast", "provider": "work"}},
+    }
+    with caplog.at_level(logging.ERROR, logger="model-release-aliases"):
+        _run_register_all(monkeypatch, tmp_path, raw, full)
+
+    assert len(stub_providers) == 1
+    assert not any(
+        "native alias" in r.message for r in caplog.records
+    ), "a resolving native-alias composition must register silently"
+
+
+def test_native_alias_composition_unmatched_reports(
+    tmp_path, monkeypatch, stub_providers, models_dev, caplog
+):
+    """A native entry whose slug is a known alias that matches nothing on that
+    group is reported — the same policy as a custom entry's model."""
+    monkeypatch.setattr(plugin_mod, "_memo_models_dev", lambda: models_dev)
+    monkeypatch.setattr(plugin_mod, "fetch_live_ids", lambda desc, timeout=3.0: None)
+
+    raw = {
+        "provider_alias_to_many_model_aliases": {
+            "work": {"provider": "work", "fast": {"match": ["tcl-*"]}},  # no tcl-* on aggco
+        },
+    }
+    full = {
+        "custom_providers": [
+            {"name": "work", "api": "http://work.example/v1", "catalog_provider": "aggco"},
+        ],
+        "model_aliases": {"glmish": {"model": "fast", "provider": "work"}},
+    }
+    with caplog.at_level(logging.ERROR, logger="model-release-aliases"):
+        _run_register_all(monkeypatch, tmp_path, raw, full)
+
+    assert len(stub_providers) == 1
+    assert any(
+        "glmish" in r.message and "fast" in r.message and "native alias" in r.message
+        for r in caplog.records
+    ), [r.message for r in caplog.records]
+
+
+def test_native_alias_composition_strict_error(
+    tmp_path, monkeypatch, stub_providers, models_dev
+):
+    """Under strict, an unmatched composition fails the load. Resolution of the
+    group's alias raises first (naming provider and alias), before the
+    composition-specific message is reached — nothing registers either way."""
+    raw = {
+        "strict": True,
+        "provider_alias_to_many_model_aliases": {
+            "work": {"provider": "work", "fast": {"match": ["tcl-*"]}},
+        },
+    }
+    full = {
+        "custom_providers": [
+            {"name": "work", "api": "http://work.example/v1", "catalog_provider": "aggco"},
+        ],
+        "model_aliases": {"glmish": {"model": "fast", "provider": "work"}},
+    }
+    monkeypatch.setattr(plugin_mod, "_memo_models_dev", lambda: models_dev)
+    monkeypatch.setattr(plugin_mod, "fetch_live_ids", lambda desc, timeout=3.0: None)
+    with pytest.raises(RuntimeError, match=r"'fast'.*matched no models"):
+        _run_register_all(monkeypatch, tmp_path, raw, full)
+    assert stub_providers == []
+
+
+def test_native_alias_foreign_provider_untouched(
+    tmp_path, monkeypatch, stub_providers, models_dev, caplog
+):
+    """Native entries naming a provider that is NOT one of our groups are
+    Hermes' business — never validated, never required to exist."""
+    monkeypatch.setattr(plugin_mod, "_memo_models_dev", lambda: models_dev)
+    monkeypatch.setattr(plugin_mod, "fetch_live_ids", lambda desc, timeout=3.0: None)
+
+    raw = {
+        "provider_alias_to_many_model_aliases": {
+            "work": {"provider": "work", "fast": {"match": ["tcl-*"]}},
+        },
+    }
+    full = {
+        "custom_providers": [
+            {"name": "work", "api": "http://work.example/v1", "catalog_provider": "aggco"},
+        ],
+        "model_aliases": {"fav": {"model": "claude-sonnet-4.6", "provider": "anthropic"}},
+    }
+    with caplog.at_level(logging.ERROR, logger="model-release-aliases"):
+        _run_register_all(monkeypatch, tmp_path, raw, full)
+
+    assert len(stub_providers) == 1
+    assert not any("native alias" in r.message for r in caplog.records)
+
+
+def test_native_alias_concrete_id_on_group_ignored(
+    tmp_path, monkeypatch, stub_providers, models_dev, caplog
+):
+    """A native entry pinning a concrete model id on our provider is a
+    deliberate user choice — not a known alias, so nothing to validate."""
+    monkeypatch.setattr(plugin_mod, "_memo_models_dev", lambda: models_dev)
+    monkeypatch.setattr(plugin_mod, "fetch_live_ids", lambda desc, timeout=3.0: None)
+
+    raw = {
+        "provider_alias_to_many_model_aliases": {
+            "work": {"provider": "work", "fast": {"match": ["vendor/fast-*"]}},
+        },
+    }
+    full = {
+        "custom_providers": [
+            {"name": "work", "api": "http://work.example/v1", "catalog_provider": "aggco"},
+        ],
+        "model_aliases": {"pinned": {"model": "tcl-9.9-not-a-model", "provider": "work"}},
+    }
+    with caplog.at_level(logging.ERROR, logger="model-release-aliases"):
+        _run_register_all(monkeypatch, tmp_path, raw, full)
+
+    assert len(stub_providers) == 1
+    assert not any("native alias" in r.message for r in caplog.records)
+
+
+def test_native_alias_short_form_validated(
+    tmp_path, monkeypatch, stub_providers, models_dev, caplog
+):
+    """The model.aliases.<name>: provider/model short form is validated the
+    same way as the full model_aliases: mapping."""
+    monkeypatch.setattr(plugin_mod, "_memo_models_dev", lambda: models_dev)
+    monkeypatch.setattr(plugin_mod, "fetch_live_ids", lambda desc, timeout=3.0: None)
+
+    raw = {
+        "provider_alias_to_many_model_aliases": {
+            "work": {"provider": "work", "fast": {"match": ["tcl-*"]}},  # unmatched
+        },
+    }
+    full = {
+        "custom_providers": [
+            {"name": "work", "api": "http://work.example/v1", "catalog_provider": "aggco"},
+        ],
+        "model": {"aliases": {"short": "work/fast"}},
+    }
+    with caplog.at_level(logging.ERROR, logger="model-release-aliases"):
+        _run_register_all(monkeypatch, tmp_path, raw, full)
+
+    assert len(stub_providers) == 1
+    assert any(
+        "short" in r.message and "native alias" in r.message for r in caplog.records
+    ), [r.message for r in caplog.records]

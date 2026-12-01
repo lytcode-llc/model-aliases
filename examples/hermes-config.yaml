@@ -1,4 +1,4 @@
-model_aliases:
+model_release_aliases:
   provider_alias_to_many_model_aliases:
     ocg-alias:                    # the provider alias
       provider: opencode-go       # reserved: the target's model-slug prefix

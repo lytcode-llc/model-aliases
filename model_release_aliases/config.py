@@ -1,4 +1,4 @@
-"""Parse the two-scope ``model_aliases:`` section of ~/.hermes/config.yaml (pure).
+"""Parse the ``model_release_aliases:`` section of ~/.hermes/config.yaml (pure).
 
 v3 schema: developer-named provider-alias groups (each group's ``provider``
 is the model-slug prefix identifying its target) plus a global scope that
@@ -15,7 +15,7 @@ from typing import Any
 
 
 class ConfigError(ValueError):
-    """Invalid model_aliases config; the message includes the offending key path."""
+    """Invalid model_release_aliases config; the message includes the offending key path."""
 
 
 @dataclass(frozen=True)
@@ -170,13 +170,13 @@ def _parse_group(path: str, key: str, raw: Any) -> ProviderGroup:
 
 
 def parse(raw: dict | None) -> AliasesConfig:
-    """Parse the ``model_aliases:`` section. ``{}``/``None`` -> defaults (no aliases)."""
+    """Parse the ``model_release_aliases:`` section. ``{}``/``None`` -> defaults (no aliases)."""
     if raw is None:
         raw = {}
     if not isinstance(raw, dict):
-        _err("model_aliases", f"expected a mapping, got {type(raw).__name__}")
+        _err("model_release_aliases", f"expected a mapping, got {type(raw).__name__}")
     _unknown(
-        "model_aliases",
+        "model_release_aliases",
         raw,
         {"provider_alias_to_many_model_aliases", "strict", "debug", "refresh_seconds"},
     )

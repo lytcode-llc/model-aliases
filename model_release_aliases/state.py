@@ -1,7 +1,7 @@
 """Per-profile resolution cache with drift history.
 
 Cache dir is passed in explicitly by the caller (typically
-``~/.hermes/cache/model-aliases``). On-disk format is versioned JSON; a
+``~/.hermes/cache/model-release-aliases``). On-disk format is versioned JSON; a
 version bump or any malformed file simply reads as "no cache".
 """
 
@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-logger = logging.getLogger("model-aliases")
+logger = logging.getLogger("model-release-aliases")
 
 VERSION = 1
 MAX_HISTORY = 20
@@ -96,7 +96,7 @@ def save(cache_dir: Path, profile_name: str, res: Resolution) -> None:
         tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         os.replace(tmp, path)
     except OSError as exc:  # noqa: BLE001 - never raise from save
-        logger.warning("model-aliases: failed to save cache %s: %s", path, exc)
+        logger.warning("model-release-aliases: failed to save cache %s: %s", path, exc)
 
 
 def merge(

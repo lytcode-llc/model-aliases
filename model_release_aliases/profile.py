@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 from .config import AliasSpec
 
-logger = logging.getLogger("model-aliases")
+logger = logging.getLogger("model-release-aliases")
 
 
 def _normalize(
@@ -50,7 +50,7 @@ def _normalize(
         if (prof.name, key) not in warned:
             warned.add((prof.name, key))
             logger.warning(
-                "model-aliases: alias %r matched no models on %r",
+                "model-release-aliases: alias %r matched no models on %r",
                 model, prof.name,
             )
     return None
@@ -73,7 +73,7 @@ def _fetch_models(
         try:
             out = prof._refresh(timeout)
         except Exception:  # refresh must never break the picker
-            logger.debug("model-aliases: refresh failed for %s", prof.name, exc_info=True)
+            logger.debug("model-release-aliases: refresh failed for %s", prof.name, exc_info=True)
             out = None
         if isinstance(out, tuple) and len(out) == 4:
             fresh_resolved, fresh_caps, fresh_rid, fresh_real = out
@@ -132,7 +132,7 @@ def _install_model_rewrite(prof: Any) -> None:
                 if isinstance(result, tuple) and len(result) == 2:
                     extra, top = result
             except Exception:
-                logger.debug("model-aliases: original build_api_kwargs_extras failed", exc_info=True)
+                logger.debug("model-release-aliases: original build_api_kwargs_extras failed", exc_info=True)
         top = dict(top or {})
         m = context.get("model")
         if isinstance(m, str):

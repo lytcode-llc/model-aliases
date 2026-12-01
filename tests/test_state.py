@@ -1,4 +1,4 @@
-"""Tests for model_aliases.state — cache persistence and merge/drift logic."""
+"""Tests for model_release_aliases.state — cache persistence and merge/drift logic."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import os
 
 from pathlib import Path
 
-from model_aliases.state import (
+from model_release_aliases.state import (
     Resolution,
     cache_path,
     load,

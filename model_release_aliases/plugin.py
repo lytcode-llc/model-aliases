@@ -10,7 +10,7 @@ provider alias.
 
 Wraps exist ONLY for provider-alias groups (the global scope is shelved — see
 PLAN.md BACKLOG). Tolerant by default: a target that cannot be served or an
-alias with no match on it logs loudly; ``model_aliases.strict`` turns any of it into a load
+alias with no match on it logs loudly; ``model_release_aliases.strict`` turns any of it into a load
 failure (nothing registered, Hermes logs the import error). Startup budget:
 eager resolution runs concurrently across targets behind one shared
 models.dev fetch — bounded well inside Hermes' 10s plugin load timeout.
@@ -39,7 +39,7 @@ from .config import AliasesConfig, AliasSpec, ConfigError, ProviderGroup, parse
 from .profile import build_custom_profile, wrap_profile
 from .resolver import resolve_aliases
 
-logger = logging.getLogger("model-aliases")
+logger = logging.getLogger("model-release-aliases")
 
 _MODELS_DEV_MEMO: dict[str, Any] = {"ok": False, "catalog": None, "at": 0.0}
 _MODELS_DEV_LOCK = threading.Lock()
@@ -73,18 +73,18 @@ def reset_models_dev_memo(catalog: dict | None = None) -> None:
 
 
 def _load_raw_section() -> tuple[dict, dict]:
-    """(model_aliases section, full config dict) from the live Hermes config.
+    """(model_release_aliases section, full config dict) from the live Hermes config.
     Missing/unreadable config -> ({}, {})."""
     try:
         from hermes_cli.config import load_config
 
         full = load_config() or {}
     except Exception:
-        logger.debug("model-aliases: hermes config unavailable", exc_info=True)
+        logger.debug("model-release-aliases: hermes config unavailable", exc_info=True)
         return {}, {}
     if not isinstance(full, dict):
         return {}, {}
-    section = full.get("model_aliases")
+    section = full.get("model_release_aliases")
     return (section if isinstance(section, dict) else {}), full
 
 
@@ -234,7 +234,7 @@ def resolve_group_provider(group: ProviderGroup, full: dict) -> tuple[str, dict 
                 matches.append((str(item.get("name") or prefix).strip(), item))
     if len(matches) > 1:
         logger.warning(
-            "model-aliases: slug prefix %r matches %d custom entries; using the first (%r)",
+            "model-release-aliases: slug prefix %r matches %d custom entries; using the first (%r)",
             prefix, len(matches), matches[0][0],
         )
     if matches:
@@ -334,7 +334,7 @@ def resolve_target(
     for d in drift:
         when = _dt.datetime.fromtimestamp(d["at"]).isoformat(timespec="seconds")
         logger.warning(
-            "model-aliases: %s/%s: %s -> %s (detected %s)",
+            "model-release-aliases: %s/%s: %s -> %s (detected %s)",
             name, d["alias"], d["from"], d["to"], when,
         )
     resolved = {a: merged.resolved[a] for a in alias_map if a in merged.resolved}
@@ -356,9 +356,9 @@ def resolve_target(
         )
         if cfg.strict:
             raise TargetError(msg)
-        logger.error("model-aliases: %s", msg)
+        logger.error("model-release-aliases: %s", msg)
     if cfg.debug:
-        logger.info("model-aliases: %s resolved %s", name, resolved)
+        logger.info("model-release-aliases: %s resolved %s", name, resolved)
     final_caps = caps or merged.capabilities
     final_real = real_ids or list(merged.real_ids)
     return resolved, final_caps, _rid_meta(resolved, final_caps), final_real
@@ -382,7 +382,7 @@ def make_refresh(
                 force_live=True, live_timeout=budget,
             )
         except Exception:
-            logger.debug("model-aliases: %s refresh failed", name, exc_info=True)
+            logger.debug("model-release-aliases: %s refresh failed", name, exc_info=True)
             return None
     return refresh
 
@@ -407,7 +407,7 @@ def _resolve_all(
                     errors.append(str(e))
                 except Exception as e:
                     errors.append(f"provider {described[i][0]!r}: {type(e).__name__}: {e}")
-                    logger.debug("model-aliases: provider %s failed", described[i][0], exc_info=True)
+                    logger.debug("model-release-aliases: provider %s failed", described[i][0], exc_info=True)
         return results
     for i, (name, desc, alias_map) in enumerate(described):
         try:
@@ -416,7 +416,7 @@ def _resolve_all(
             errors.append(str(e))
         except Exception as e:
             errors.append(f"provider {name!r}: {type(e).__name__}: {e}")
-            logger.debug("model-aliases: provider %s failed", name, exc_info=True)
+            logger.debug("model-release-aliases: provider %s failed", name, exc_info=True)
     return results
 
 
@@ -430,10 +430,10 @@ def register_all() -> None:
         # warning and in `hermes plugins`, so an invalid section is VISIBLE.
         # Operationally identical to log-and-return (zero registration either
         # way) — only the visibility changes.
-        logger.error("model-aliases: invalid config: %s", e)
+        logger.error("model-release-aliases: invalid config: %s", e)
         raise ConfigError(f"invalid config: {e}") from e
     if not cfg.groups:
-        # No model_aliases section: register ONE inert hidden profile so the
+        # No model_release_aliases section: register ONE inert hidden profile so the
         # catalog's capability probe (which requires a register_provider call at
         # import) passes, and tell the human why nothing resolves.
         try:
@@ -441,35 +441,35 @@ def register_all() -> None:
             from providers.base import ProviderProfile
 
             register_provider(ProviderProfile(
-                name="model-aliases",
+                name="model-release-aliases",
                 hidden=True,
-                display_name="model-aliases (unconfigured)",
-                description="model-aliases is installed but inactive until you configure it in ~/.hermes/config.yaml",
+                display_name="model-release-aliases (unconfigured)",
+                description="model-release-aliases is installed but inactive until you configure it in ~/.hermes/config.yaml",
                 supports_health_check=False,
                 supports_model_listing=False,
             ))
         except Exception:
-            logger.debug("model-aliases: fallback profile registration failed", exc_info=True)
+            logger.debug("model-release-aliases: fallback profile registration failed", exc_info=True)
         import os as _os
 
         config_path = _hermes_home() / "config.yaml"
         if not config_path.exists():
             logger.warning(
-                "model-aliases: %s must exist for model-aliases to work — "
-                "add a model_aliases: section and restart Hermes",
+                "model-release-aliases: %s must exist for model-release-aliases to work — "
+                "add a model_release_aliases: section and restart Hermes",
                 config_path,
             )
         else:
             logger.warning(
-                "model-aliases: no model_aliases: section found in %s — "
-                "model-aliases is installed but inactive until you configure it",
+                "model-release-aliases: no model_release_aliases: section found in %s — "
+                "model-release-aliases is installed but inactive until you configure it",
                 config_path,
             )
         return
     try:
         from providers import register_provider
     except Exception as e:
-        logger.error("model-aliases: provider registry unavailable: %s", e)
+        logger.error("model-release-aliases: provider registry unavailable: %s", e)
         return
 
     # Naming guard: a group name that Hermes' normalization would never route
@@ -500,10 +500,10 @@ def register_all() -> None:
                 "never consults provider profiles. Rename it (e.g. a name that does not "
                 "start with a family slug)."
             )
-            logger.error("model-aliases: %s", msg)
+            logger.error("model-release-aliases: %s", msg)
             raise ConfigError(msg)
 
-    cache_dir = _hermes_home() / "cache" / "model-aliases"
+    cache_dir = _hermes_home() / "cache" / "model-release-aliases"
     errors: list[str] = []
 
     # --- targets: groups first (they own their names), then referenced refs ---
@@ -516,7 +516,7 @@ def register_all() -> None:
             continue
         except Exception as e:
             errors.append(f"provider alias {group.key!r}: {type(e).__name__}: {e}")
-            logger.debug("model-aliases: group %s failed", group.key, exc_info=True)
+            logger.debug("model-release-aliases: group %s failed", group.key, exc_info=True)
             continue
         t = targets.setdefault(
             tname, {"entry": entry, "prof": prof, "desc": desc, "groups": {}, "is_custom": entry is not None}
@@ -525,7 +525,7 @@ def register_all() -> None:
             clash = next((s for s in group.aliases if s in prev_aliases), None)
             if clash is not None:
                 logger.warning(
-                    "model-aliases: group %r overrides group %r alias %r on %s",
+                    "model-release-aliases: group %r overrides group %r alias %r on %s",
                     group.key, prev_key, clash, tname,
                 )
         t["groups"][group.key] = group.aliases
@@ -579,7 +579,7 @@ def register_all() -> None:
                 )
             except Exception as e:
                 errors.append(f"provider alias {gname!r}: {type(e).__name__}: {e}")
-                logger.debug("model-aliases: group wrap for %s failed", gname, exc_info=True)
+                logger.debug("model-release-aliases: group wrap for %s failed", gname, exc_info=True)
 
         if name not in seen:
             seen.add(name)
@@ -600,7 +600,7 @@ def register_all() -> None:
                 )
             except Exception as e:
                 errors.append(f"provider {name!r}: {type(e).__name__}: {e}")
-                logger.debug("model-aliases: wrap for %s failed", name, exc_info=True)
+                logger.debug("model-release-aliases: wrap for %s failed", name, exc_info=True)
 
     # --- custom entries whose model/default_model is a known alias: validate ---
     for idx, (name, t) in enumerate(targets.items()):
@@ -625,16 +625,70 @@ def register_all() -> None:
         if cfg.strict:
             errors.append(msg)
         else:
-            logger.error("model-aliases: %s", msg)
+            logger.error("model-release-aliases: %s", msg)
+
+    # --- Hermes-native aliases (model_aliases: / model.aliases:) that point at
+    # one of OUR groups: validate the model child the same way as a custom
+    # entry's model. The section belongs to Hermes — entries naming any other
+    # provider are never read, required or validated here; only group-pointing
+    # entries are ours to check. ---
+    native: list[tuple[str, str, str]] = []
+    raw_native = full.get("model_aliases")
+    if isinstance(raw_native, dict):
+        for n_name, n_entry in raw_native.items():
+            if isinstance(n_entry, dict) and str(n_entry.get("model") or "").strip():
+                native.append((
+                    str(n_name),
+                    str(n_entry.get("provider") or "").strip().lower(),
+                    str(n_entry.get("model") or "").strip().lower(),
+                ))
+    model_section = full.get("model")
+    simple_aliases = model_section.get("aliases") if isinstance(model_section, dict) else None
+    if isinstance(simple_aliases, dict):
+        for n_name, n_val in simple_aliases.items():
+            # only the ``provider/model`` form names a provider statically;
+            # a bare value takes the current provider — not attributable here
+            if isinstance(n_val, str) and "/" in n_val:
+                n_prov, n_model = n_val.split("/", 1)
+                native.append((str(n_name), n_prov.strip().lower(), n_model.strip().lower()))
+
+    group_target_idx: dict[str, int] = {}
+    for idx, (_tname, t) in enumerate(targets.items()):
+        for gkey in t["groups"]:
+            group_target_idx.setdefault(gkey, idx)
+
+    for n_name, n_prov, n_model in native:
+        group = cfg.groups.get(n_prov)
+        if group is None:
+            continue  # not one of our groups — Hermes' entry, untouched
+        if n_model not in {s.strip().lower() for s in group.aliases}:
+            continue  # a concrete model id on our provider — the user's choice
+        gidx = group_target_idx.get(n_prov)
+        if gidx is None:
+            continue  # the group already failed; that failure is reported above
+        result = results.get(gidx)
+        if result is None:
+            continue
+        if n_model in {s.lower() for s in result[0]}:
+            continue  # resolves — the composition works
+        msg = (
+            f"native alias {n_name!r} (model_aliases): model {n_model!r} is a known "
+            f"alias but matched no models on group {n_prov!r} (check match globs "
+            "against the catalog)"
+        )
+        if cfg.strict:
+            errors.append(msg)
+        else:
+            logger.error("model-release-aliases: %s", msg)
 
     if errors:
-        joined = "model-aliases: " + "; ".join(errors)
+        joined = "model-release-aliases: " + "; ".join(errors)
         if cfg.strict:
             logger.error(joined)
             raise RuntimeError(joined)
         for e in errors:
-            logger.error("model-aliases: %s", e)
+            logger.error("model-release-aliases: %s", e)
     for prof in wrapped:
         register_provider(prof)
     if cfg.debug:
-        logger.info("model-aliases: registered %s", [p.name for p in wrapped])
+        logger.info("model-release-aliases: registered %s", [p.name for p in wrapped])

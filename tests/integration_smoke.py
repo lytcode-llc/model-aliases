@@ -1,4 +1,4 @@
-"""Real-loader round-trip smoke test for the model-aliases v3 plugin.
+"""Real-loader round-trip smoke test for the model-release-aliases v3 plugin.
 
 Runs against the installed Hermes (hermes_cli / providers / hermes_constants),
 using an isolated HERMES_HOME: a seeded last-known-good cache + a dead-port
@@ -63,7 +63,7 @@ def _write_config(home: Path, body: str) -> None:
 
 def main() -> int:
     # HERMES_HOME must be set before ANY hermes module import.
-    home = Path(os.environ.get("MODEL_ALIASES_SMOKE_HOME") or tempfile.mkdtemp(prefix="model-aliases-smoke-"))
+    home = Path(os.environ.get("MODEL_ALIASES_SMOKE_HOME") or tempfile.mkdtemp(prefix="model-release-aliases-smoke-"))
     os.environ["HERMES_HOME"] = str(home)
     _ensure_hermes_importable()
 
@@ -72,7 +72,7 @@ def main() -> int:
     # fast; generous TTL so the seeded cache wins.
     _write_config(
         home,
-        "model_aliases:\n"
+        "model_release_aliases:\n"
         "  provider_alias_to_many_model_aliases:\n"
         "    local-alias:\n"
         "      provider: local-alias\n"
@@ -86,7 +86,7 @@ def main() -> int:
         "    key_env: LOCAL_KEY\n",
     )
     _write(
-        home / "cache" / "model-aliases" / "local-alias.json",
+        home / "cache" / "model-release-aliases" / "local-alias.json",
         json.dumps(
             {
                 "version": 1,
@@ -148,7 +148,7 @@ def main() -> int:
     time.sleep(0.05)
     _write_config(
         home,
-        "model_aliases:\n"
+        "model_release_aliases:\n"
         "  provider_alias_to_many_model_aliases:\n"
         "    opencode-go-fast:\n"
         "      provider: opencode-go\n"
@@ -160,7 +160,7 @@ def main() -> int:
         "  - name: local-alias\n"
         "    api: http://127.0.0.1:9/v1\n",
     )
-    register_all = importlib.import_module(f"{PKG}.model_aliases.plugin").register_all
+    register_all = importlib.import_module(f"{PKG}.model_release_aliases.plugin").register_all
     try:
         register_all()
     except Exception as e:
@@ -174,7 +174,7 @@ def main() -> int:
     time.sleep(0.05)
     _write_config(
         home,
-        "model_aliases:\n"
+        "model_release_aliases:\n"
         "  provider_alias_to_many_model_aliases:\n"
         "    local:\n"
         "      provider: local\n"
@@ -197,7 +197,7 @@ def main() -> int:
     time.sleep(0.05)
     _write_config(
         home,
-        "model_aliases:\n"
+        "model_release_aliases:\n"
         "  strict: true\n"
         "  provider_alias_to_many_model_aliases:\n"
         "    local-alias:\n"

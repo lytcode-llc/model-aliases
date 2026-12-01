@@ -1,4 +1,4 @@
-# model-aliases
+# model-release-aliases
 
 Floating model aliases for Hermes. Inspired by opencode-model-aliases.
 
@@ -19,7 +19,7 @@ Declare a stable model id once (`glm-latest`) in config.yaml and the plugin reso
 
 ## How to configure
 
-- One property under `model_aliases` in `~/.hermes/config.yaml`: each prop in `provider_alias_to_many_model_aliases` targets one provider and holds that provider's model aliases.
+- One property under `model_release_aliases` in `~/.hermes/config.yaml`: each prop in `provider_alias_to_many_model_aliases` targets one provider and holds that provider's model aliases.
 - The provider prop name under `provider_alias_to_many_model_aliases` is then assigned to any provider prop that has a sibling prop you want to assign a model alias to.
 - Example:
 ```yaml
@@ -28,7 +28,7 @@ model:
   provider: ocg-alias
   base_url: https://opencode.ai/zen/go/v1
   api_mode: chat_completions
-model_aliases:
+model_release_aliases:
   provider_alias_to_many_model_aliases:
     ocg-alias:
       provider: opencode-go
@@ -77,7 +77,7 @@ A group name that is rejected fails the load in both tolerant and strict mode, a
 A real configuration uses the group `ocg-alias` over the `opencode-go` provider:
 
 ```yaml
-model_aliases:
+model_release_aliases:
   provider_alias_to_many_model_aliases:
     ocg-alias:
       provider: opencode-go
@@ -91,7 +91,7 @@ model_aliases:
     
 ## How it works
 
-Asterisk is a wildcard match. So, `mimo-*-pro` matches mimo-V2.6-pro or a later version. The primary logic is in `model_aliases/resolver.py`:
+Asterisk is a wildcard match. So, `mimo-*-pro` matches mimo-V2.6-pro or a later version. The primary logic is in `model_release_aliases/resolver.py`:
 
 ```python
 survivors.sort(
@@ -109,21 +109,21 @@ return survivors[0].id
 
 ## What this plugin does
 
-- **Network calls**: on first resolution, when a cached resolution goes stale, or **whenever `/model` picker is run**, the plugin fetches the [models.dev](https://models.dev) catalog (no credentials are sent to it) and each configured target's `GET /models` endpoint, sending the user's own API key for that target — read from the environment variable that target names (`key_env`) — as a `Bearer` header to that target only. Startup fetches are bounded and concurrent, inside Hermes' plugin-load budget. This only occurs when `model_aliases:` section is configured in config.yaml.
+- **Network calls**: on first resolution, when a cached resolution goes stale, or **whenever `/model` picker is run**, the plugin fetches the [models.dev](https://models.dev) catalog (no credentials are sent to it) and each configured target's `GET /models` endpoint, sending the user's own API key for that target — read from the environment variable that target names (`key_env`) — as a `Bearer` header to that target only. Startup fetches are bounded and concurrent, inside Hermes' plugin-load budget. This only occurs when `model_release_aliases:` section is configured in config.yaml.
 - **Reads**: `~/.hermes/config.yaml` and the API key named by the target's `key_env`.
-- **Writes**: resolution state and metadata under `~/.hermes/cache/model-aliases/` (one file per provider; resolved ids, capability metadata, drift history).
+- **Writes**: resolution state and metadata under `~/.hermes/cache/model-release-aliases/` (one file per provider; resolved ids, capability metadata, drift history).
 - **No** telemetry, usage reporting, shell commands, background processes, or stored credentials (the key is read per fetch and never persisted).
 
 ## Install
 
-Run `hermes plugins install lytcode-llc/model-aliases` (no third-party dependencies to install)
+Run `hermes plugins install lytcode-llc/model-release-aliases` (no third-party dependencies to install)
 
 ## Configuration reference
 
-Everything lives under the `model_aliases:` key in `config.yaml`. Edit the file directly to add `model-aliases`.
+Everything lives under the `model_release_aliases:` key in `config.yaml`. Edit the file directly to add `model-release-aliases`.
 
 ```yaml
-model_aliases:
+model_release_aliases:
   strict: false         # optional - defaults to false, a true value fails the plugin load if a provider or model don't resolve
   debug: false          # optional - default to false, true logs every resolution
   refresh_seconds: 3600 # optional - defaults to 3600 (1 hour) for how long a cached resolution is trusted
@@ -202,7 +202,7 @@ Alias lookup is case-insensitive: `normalize_model_id("GLM-LATEST")` resolves th
 as `glm-latest`.
 
 ```yaml
-model_aliases:
+model_release_aliases:
   provider_alias_to_many_model_aliases:
     fw-alias:
       provider: fw-alias          # the name join: the entry IS the alias
@@ -226,7 +226,7 @@ validated eagerly at registration: a known alias that resolves to nothing on tha
 provider is reported.
 
 ```
-model-aliases: custom provider 'fw-alias': model 'kimi-code-latest' is a known alias but matched no models on this provider (check match globs against the catalog)
+model-release-aliases: custom provider 'fw-alias': model 'kimi-code-latest' is a known alias but matched no models on this provider (check match globs against the catalog)
 ```
 
 Under `strict: true` that report fails the load instead of logging.
@@ -235,12 +235,38 @@ A custom entry claims the profile name `custom:<name>` as well, because Hermes'
 generic `custom` profile declares bare-name aliases (`ollama`, `local`, `vllm`) that
 would otherwise intercept the lookup.
 
+### Use with Hermes aliases
+
+Hermes has its own `model_aliases:` section (direct aliases — see the [Hermes
+configuration docs](https://hermes-agent.nousresearch.com/docs/user-guide/configuring-models#custom-aliases)).
+The plugin does not use it for its own config — that's `model_release_aliases:` — but an
+entry there can point at a plugin group, so the alias's model stays on the newest
+matching release:
+
+```yaml
+model_aliases:            # Hermes' own section — unchanged
+  glm:
+    model: glm-latest    # a plugin alias slug
+    provider: ocg-alias  # a plugin group name
+```
+
+or the short form:
+
+```bash
+hermes config set model.aliases.glm ocg-alias/glm-latest
+```
+
+`/model glm` then selects the group and the alias resolves through the plugin. If the
+slug matches nothing on that group, registration reports it (and fails the load under
+`strict: true`); entries naming any other provider are Hermes' business and are never
+read or validated by the plugin.
+
 ## Setup
 
 **1. Add the config.** Edit `~/.hermes/config.yaml`:
 
 ```yaml
-model_aliases:
+model_release_aliases:
   debug: true
   provider_alias_to_many_model_aliases:
     ocg-alias:
@@ -260,8 +286,8 @@ The provider child property under the alias key (org-alias) is the prefix of the
 **3. Check the resolution.** With `debug: true` the plugin logs what it resolved and what it registered:
 
 ```
-model-aliases: opencode-go resolved {'glm-latest': 'glm-5.3-flash'}
-model-aliases: registered ['opencode-go']
+model-release-aliases: opencode-go resolved {'glm-latest': 'glm-5.3-flash'}
+model-release-aliases: registered ['opencode-go']
 ```
 
 **4. Use it.** 
@@ -270,7 +296,7 @@ In a session, `/model` shows the provider's real model ids and the alias ids.
 **5. When the provider ships a new release.** The next startup re-resolves and the alias moves with it. When the winner changes, the plugin logs one drift line:
 
 ```
-model-aliases: opencode-go/glm-latest: glm-5.2 -> glm-5.3-flash (detected 2026-11-24T09:14:22)
+model-release-aliases: opencode-go/glm-latest: glm-5.2 -> glm-5.3-flash (detected 2026-11-24T09:14:22)
 ```
 
 The drift is also recorded in the cache file, see [Cache and drift](#cache-and-drift).
@@ -278,7 +304,7 @@ The drift is also recorded in the cache file, see [Cache and drift](#cache-and-d
 ## Cache and drift
 
 The plugin writes one JSON file per **target provider** under
-`$HERMES_HOME/cache/model-aliases/` (`~/.hermes/cache/model-aliases/` by default),
+`$HERMES_HOME/cache/model-release-aliases/` (`~/.hermes/cache/model-release-aliases/` by default),
 named after the target, for example `opencode-go.json`:
 
 ```json
@@ -332,11 +358,11 @@ are licensed under the MIT License (see [License](#license)).
 
 ### Reporting a bug
 
-Open a [GitHub issue](https://github.com/lytcode-llc/model-aliases/issues) and include:
+Open a [GitHub issue](https://github.com/lytcode-llc/model-release-aliases/issues) and include:
 
 - your OS, Python version and `hermes --version` output
-- the relevant part of your `model_aliases:` section (redact keys and URLs)
-- the plugin log lines (`hermes logs`, logger `model-aliases`) and the full traceback
+- the relevant part of your `model_release_aliases:` section (redact keys and URLs)
+- the plugin log lines (`hermes logs`, logger `model-release-aliases`) and the full traceback
 - steps to reproduce
 - the resolved map from the cache file, if it exists
 

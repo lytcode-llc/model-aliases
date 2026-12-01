@@ -1,9 +1,9 @@
-"""Tests for model_aliases.catalog — endpoint parsing, live fetch, candidate merging."""
+"""Tests for model_release_aliases.catalog — endpoint parsing, live fetch, candidate merging."""
 
 from __future__ import annotations
 
-from model_aliases import catalog
-from model_aliases.catalog import (
+from model_release_aliases import catalog
+from model_release_aliases.catalog import (
     ProviderDescriptor,
     fetch_live_ids,
     fetch_models_dev,
@@ -12,7 +12,7 @@ from model_aliases.catalog import (
     models_dev_candidates,
     parse_models_endpoint,
 )
-from model_aliases.resolver import Candidate
+from model_release_aliases.resolver import Candidate
 
 
 # --- parse_models_endpoint -------------------------------------------------
@@ -67,7 +67,7 @@ def test_fetch_live_no_endpoint() -> None:
 
 def test_fetch_json_sends_user_agent_by_default(monkeypatch) -> None:
     """models.dev 403s the stock urllib agent — a missing UA emptied catalogs."""
-    from model_aliases import catalog
+    from model_release_aliases import catalog
 
     seen: dict[str, str] = {}
 
@@ -88,7 +88,7 @@ def test_fetch_json_sends_user_agent_by_default(monkeypatch) -> None:
     monkeypatch.setattr(catalog.urllib.request, "urlopen", fake_urlopen)
     assert catalog._fetch_json("https://example.invalid/x") == {"ok": True}
     assert "user-agent" in seen
-    assert "model-aliases" in seen["user-agent"]
+    assert "model-release-aliases" in seen["user-agent"]
 
     # caller-provided User-Agent wins
     seen.clear()

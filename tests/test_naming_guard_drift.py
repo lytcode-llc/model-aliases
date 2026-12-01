@@ -1,4 +1,4 @@
-"""Drift guard: the frozen family mirrors in model_aliases/plugin.py must match
+"""Drift guard: the frozen family mirrors in model_release_aliases/plugin.py must match
 Hermes' actual private lists.
 
 This file intentionally imports HERMES' PRIVATE constants — the catalog
@@ -25,20 +25,20 @@ try:
 except ImportError:  # pragma: no cover - hermetic CI without hermes
     pytest.skip("hermes_cli not importable; drift check skipped", allow_module_level=True)
 
-from model_aliases.plugin import _AGGREGATORS, _DOT_TO_HYPHEN  # noqa: E402
+from model_release_aliases.plugin import _AGGREGATORS, _DOT_TO_HYPHEN  # noqa: E402
 
 
 def test_aggregator_families_match_hermes():
     assert _AGGREGATORS == frozenset(_mn._AGGREGATOR_PROVIDERS), (
         "frozen aggregator mirror drifted from Hermes' _AGGREGATOR_PROVIDERS — "
-        "update _AGGREGATORS in model_aliases/plugin.py"
+        "update _AGGREGATORS in model_release_aliases/plugin.py"
     )
 
 
 def test_dot_to_hyphen_families_match_hermes():
     assert _DOT_TO_HYPHEN == frozenset(_mn._DOT_TO_HYPHEN_PROVIDERS), (
         "frozen dot-to-hyphen mirror drifted from Hermes' _DOT_TO_HYPHEN_PROVIDERS — "
-        "update _DOT_TO_HYPHEN in model_aliases/plugin.py"
+        "update _DOT_TO_HYPHEN in model_release_aliases/plugin.py"
     )
 
 

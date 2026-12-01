@@ -7,8 +7,8 @@ import types
 
 import pytest
 
-from model_aliases.config import AliasSpec
-from model_aliases.profile import build_custom_profile, wrap_profile
+from model_release_aliases.config import AliasSpec
+from model_release_aliases.profile import build_custom_profile, wrap_profile
 
 
 class _FakeProviderProfile:
@@ -111,7 +111,7 @@ def test_normalize_unknown_slug_returns_none():
 
 def test_normalize_known_alias_unmatched_logs_once(caplog):
     p = _wrap(resolved={})
-    with caplog.at_level("WARNING", logger="model-aliases"):
+    with caplog.at_level("WARNING", logger="model-release-aliases"):
         assert p.normalize_model_id("fast") is None
         assert p.normalize_model_id("FAST") is None
         assert p.normalize_model_id("fast") is None

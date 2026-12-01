@@ -15,7 +15,7 @@ from .resolver import Candidate, make_candidate
 
 DEFAULT_MODELS_DEV_URL = "https://models.dev/api.json"
 MAX_RESPONSE_BYTES = 20 * 1024 * 1024  # a misbehaving endpoint must not OOM the agent
-logger = logging.getLogger("model-aliases")
+logger = logging.getLogger("model-release-aliases")
 
 
 @dataclass(frozen=True)
@@ -30,8 +30,8 @@ class ProviderDescriptor:
 
 
 DEFAULT_USER_AGENT = (
-    "model-aliases/0.1.0 (hermes-model-provider-plugin; "
-    "+https://github.com/lytcode-llc/model-aliases)"
+    "model-release-aliases/0.1.0 (hermes-model-provider-plugin; "
+    "+https://github.com/lytcode-llc/model-release-aliases)"
 )
 
 
@@ -57,7 +57,7 @@ def fetch_models_dev(*, timeout: float = 3.0) -> dict | None:
     try:
         payload = _fetch_json(DEFAULT_MODELS_DEV_URL, timeout=timeout)
     except Exception as exc:  # noqa: BLE001 - network layer may raise anything
-        logger.debug("model-aliases: models.dev fetch failed: %s", exc)
+        logger.debug("model-release-aliases: models.dev fetch failed: %s", exc)
         return None
     if not isinstance(payload, dict):
         return None
@@ -91,7 +91,7 @@ def models_dev_candidates(catalog: dict, desc: ProviderDescriptor) -> list[Candi
         try:
             out.append(make_candidate(model_entry, model_id=model_id))
         except Exception as exc:  # noqa: BLE001 - one bad entry must not kill the list
-            logger.debug("model-aliases: skipping bad models.dev entry %s: %s", model_id, exc)
+            logger.debug("model-release-aliases: skipping bad models.dev entry %s: %s", model_id, exc)
     return out
 
 
@@ -171,7 +171,7 @@ def fetch_live_ids(desc: ProviderDescriptor, *, timeout: float = 3.0) -> list[tu
         payload = _fetch_json(url, headers=headers, timeout=timeout)
         return parse_models_endpoint(payload)
     except Exception as exc:  # noqa: BLE001 - network layer may raise anything
-        logger.debug("model-aliases: live models fetch failed for %s: %s", desc.name, exc)
+        logger.debug("model-release-aliases: live models fetch failed for %s: %s", desc.name, exc)
         return None
 
 
