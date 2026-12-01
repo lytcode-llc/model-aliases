@@ -379,9 +379,7 @@ Open a [GitHub issue](https://github.com/lytcode-llc/model-aliases/issues) and i
 
 A failing `match` glob against a known catalog is the most useful thing to include.
 
-Check the open and closed issues before opening a new one, so a fix already in flight is
-not duplicated. For a security vulnerability, report it privately to
-security@nousresearch.com instead of a public issue.
+Check the open and closed issues before opening a new one, so a fix already in flight is not duplicated. For a security vulnerability, report it privately to security@nousresearch.com instead of a public issue.
 
 ### Submitting a pull request
 
@@ -426,30 +424,6 @@ Conventional Commits:
 | `test` | Tests |
 | `refactor` | Code restructuring |
 | `chore` | Build, CI, dependency updates |
-
-### Code standards
-
-- **PEP 8**, with practical exceptions. Comments only where they explain non-obvious
-  intent, trade-offs or API quirks.
-- **Catch specific exceptions.** Use `logger.warning()` / `logger.error()` with
-  `exc_info=True` for unexpected errors, and name the offending key path in the
-  message so it is actionable.
-- **Profile-safe paths**: never hardcode `~/.hermes`. Use `get_hermes_home()` from
-  `hermes_constants` for code paths and `display_hermes_home()` for user-facing
-  messages.
-- `config.py`, `resolver.py` and `state.py` stay pure: no network, no filesystem, no
-  Hermes imports. `catalog.py` owns all network access (models.dev and live
-  `/models`) behind the `_fetch_json` seam so tests can stub it. The Hermes seams stay
-  in `plugin.py` and `profile.py`. Keep `normalize_model_id()` free of I/O, it is on
-  the hot path.
-- The naming guard mirrors Hermes' early-return families as frozen literals
-  (`_AGGREGATORS`, `_DOT_TO_HYPHEN` in `model_aliases/plugin.py`) and stays on public
-  APIs only. `tests/test_naming_guard_drift.py` fails if Hermes changes those
-  families — update the literals and bump the pin in the same pull request. Do not
-  import Hermes' private lists at runtime; that is what the catalog admission check
-  flags.
-- Use type hints and a module docstring that states the contract, and follow the
-  existing frozen-dataclass and pure-function style.
 
 ## License
 
