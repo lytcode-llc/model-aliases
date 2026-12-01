@@ -9,12 +9,10 @@ the provider ships a newer release, no config edits needed.
 
 - [How to configure](#how-to-configure)
 - [How it works](#how-it-works)
-- [Requirements](#requirements)
+- [What this plugin does](#what-this-plugin-does)
 - [Install](#install)
-- [What this plugin does that you should know before installing](#what-this-plugin-does-that-you-should-know-before-installing)
 - [Configuration reference](#configuration-reference)
-- [First 5 minutes](#setup)
-- [Support matrix](#support-matrix)
+- [Setup](#setup)
 - [Troubleshooting](#troubleshooting)
 - [Cache and drift](#cache-and-drift)
 - [How failures are handled](#how-failures-are-handled)
@@ -39,6 +37,59 @@ model_aliases:
       mimo-pro-latest:
         match: ["mimo-*-pro"]
 ```
+
+### Where an alias can be applied
+
+Where an alias id can be used in config.yaml:
+
+| Config surface | Resolves | Notes |
+| --- | --- | --- |
+| `model.default` | yes | Normalized at agent init. |
+| `auxiliary.<task>.model`, including `vision` | yes | The auxiliary builder normalizes the model for the task's provider. |
+| `fallback_providers[].model` | yes | Normalized per fallback entry. |
+| `/model` picker | yes | The picker lists real ids plus alias ids. |
+| `delegation.model` | yes | Delegated children normalize the same way. |
+| `custom_providers[].model` | yes | Custom entries are wrapped like bundled providers, so their default model id is normalized too, and an alias slug is resolved through the wrap. |
+| `x_search.model` | no | The x_search tool calls xAI directly with the literal id, outside the provider profile seam. Use a concrete xAI model id there. |
+
+### Several providers don't normalize model ID's
+
+| Providers | What `normalize_model_for_provider()` returns |
+| --- | --- |
+| `openrouter`, `nous`, `ai-gateway`, `kilocode` | The vendor-prefixed id (`z-ai/glm-latest`). |
+| `opencode-go`, `opencode-zen` | The name unchanged. (A custom provider whose name starts with a family slug, e.g. `opencode-go-bridge`, early-returns the same way.) |
+| `anthropic` | The name with dots replaced by hyphens. |
+
+#### Provider alias names to avoid
+
+These provider names won’t resolve because Hermes’ doesn’t resolve them using the same logic as other providers:
+
+| Don't use | Because |
+| --- | --- |
+| `opencode-go`, `opencode-zen`, `opencode-*` | the OpenCode family is skipped |
+| `openrouter`, `nous`, `ai-gateway`, `kilocode` | the aggregator families are skipped |
+| `anthropic` | dots become hyphens — the name is rewritten |
+| `local`, `ollama`, `vllm` | rewritten to `custom` |
+| `fw`, `claude`, `google`, `kilo` | rewritten to `fireworks`, `anthropic`, `gemini`, `kilocode` |
+
+A group name that is rejected fails the load in both tolerant and strict mode, and the error message names the reason.
+
+### Live example
+
+A real configuration uses the group `ocg-alias` over the `opencode-go` provider:
+
+```yaml
+model_aliases:
+  provider_alias_to_many_model_aliases:
+    ocg-alias:
+      provider: opencode-go
+      glm-flash-latest:
+        match: ["glm-*-flash"]
+      kimi-code-latest:
+        match: ["kimi-*-code"]
+      mimo-pro-latest:
+        match: ["mimo-*-pro"]
+```
     
 ## How it works
 
@@ -58,32 +109,26 @@ return survivors[0].id
 | 2 (tiebreak) | `natural_key(id)` DESC | When dates are equal/absent: digit runs compare **numerically**, text runs lexically — `glm-4.7` > `glm-4.6` > `glm-4` (tagged parts so mixed types never raise) |
 | 3 (final) | `id` DESC | Lexicographic, for identical natural keys (`tcl-4` vs `tcl-04` at the same date) |
 
-## Requirements
+## What this plugin does
 
-- No third-party dependencies to install.
+- **Network calls**: on first resolution, when a cached resolution goes stale, or **whenever `/model` picker is run**, the plugin fetches the [models.dev](https://models.dev) catalog and each configured target's `GET /models` endpoint, sending the provider's API key from the environment as a `Bearer` header. Startup fetches are bounded and concurrent, inside Hermes' plugin-load budget. This only occurs when `model_aliases:` section is configured in config.yaml.
+- **Reads**: `~/.hermes/config.yaml` and the API key named by the target's `key_env`.
+- **Writes**: resolution state and metadata under `~/.hermes/cache/model-aliases/` (one file per provider; resolved ids, capability metadata, drift history).
+- **No** telemetry, usage reporting, shell commands, background processes, or stored credentials (the key is read per fetch and never persisted).
 
 ## Install
 
-Run `hermes plugins install lytcode-llc/model-aliases`
-
-## What this plugin does that you should know before installing
-
-- **Network calls**: on first resolution, when a cached resolution goes stale, and **whenever the `/model` picker forces a refresh** (it re-resolves live even with a fresh cache), the plugin fetches the [models.dev](https://models.dev) catalog (a third-party service) and each configured target's `GET /models` endpoint, sending the provider's API key from the environment as a `Bearer` header. Startup fetches are bounded and concurrent, inside Hermes' plugin-load budget. No network runs at plugin load when no `model_aliases:` section is configured.
-- **Reads**: `~/.hermes/config.yaml` (your model configuration) and the API key named by the target's `key_env`.
-- **Writes**: resolution state and last-known-good metadata under `~/.hermes/cache/model-aliases/` (one file per provider; resolved ids, capability metadata, drift history). Nothing is written outside the plugin's own cache directory.
-- **No** telemetry, usage reporting, shell commands, background processes, or stored credentials (the key is read per fetch and never persisted).
+Run `hermes plugins install lytcode-llc/model-aliases` (no third-party dependencies to install)
 
 ## Configuration reference
 
-Everything lives under the `model_aliases:` key in `~/.hermes/config.yaml`. Edit the
-file directly: `hermes config set` does not know this section and warns about
-unrecognized keys.
+Everything lives under the `model_aliases:` key in `config.yaml`. Edit the file directly to add `model-aliases`.
 
 ```yaml
 model_aliases:
-  strict: false         # true: fail the plugin load instead of degrading
-  debug: false          # log every resolution
-  refresh_seconds: 3600 # how long a cached resolution is trusted
+  strict: false         # optional - defaults to false, a true value fails the plugin load if a provider or model don't resolve
+  debug: false          # optional - default to false, true logs every resolution
+  refresh_seconds: 3600 # optional - defaults to 3600 (1 hour) for how long a cached resolution is trusted
 
   provider_alias_to_many_model_aliases:
     ocg-alias:                    # the provider alias you write in your config
@@ -232,64 +277,6 @@ model-aliases: opencode-go/glm-latest: glm-5.2 -> glm-5.3-flash (detected 2026-1
 
 The drift is also recorded in the cache file, see [Cache and drift](#cache-and-drift).
 
-## Support matrix
-
-Where an alias id can be used in config.yaml:
-
-| Config surface | Resolves | Notes |
-| --- | --- | --- |
-| `model.default` | yes | Normalized at agent init. On the early-return families it needs the group name. |
-| `auxiliary.<task>.model`, including `vision` | yes | The auxiliary builder normalizes the model for the task's provider. |
-| `fallback_providers[].model` | yes | Normalized per fallback entry. |
-| `/model` picker | yes | The picker lists real ids plus alias ids. |
-| `delegation.model` | yes | Delegated children normalize the same way. |
-| `custom_providers[].model` | yes | Custom entries are wrapped like bundled providers, so their default model id is normalized too, and an alias slug is resolved through the wrap. |
-| `x_search.model` | no | The x_search tool calls xAI directly with the literal id, outside the provider profile seam. Use a concrete xAI model id there. |
-
-### Several providers don't normalize model ID's
-
-The plugin always answers on the provider profile: on every provider it wraps,
-`normalize_model_id()` returns the resolved id and `fetch_models()` lists the real ids plus the alias ids.
-
-Hermes' generic normalization, `normalize_model_for_provider()`, asks that profile for
-most providers, but a few families return before they do:
-
-| Providers | What `normalize_model_for_provider()` returns |
-| --- | --- |
-| `openrouter`, `nous`, `ai-gateway`, `kilocode` | The vendor-prefixed id (`z-ai/glm-latest`). |
-| `opencode-go`, `opencode-zen` | The name unchanged. (A custom provider whose name starts with a family slug, e.g. `opencode-go-bridge`, early-returns the same way.) |
-| `anthropic` | The name with dots replaced by hyphens. |
-
-#### Provider alias names to avoid
-
-These provider names won’t resolve because Hermes’ doesn’t resolve them using the same logic as other providers:
-
-| Don't use | Because |
-| --- | --- |
-| `opencode-go`, `opencode-zen`, `opencode-*` | the OpenCode family is skipped |
-| `openrouter`, `nous`, `ai-gateway`, `kilocode` | the aggregator families are skipped |
-| `anthropic` | dots become hyphens — the name is rewritten |
-| `local`, `ollama`, `vllm` | rewritten to `custom` |
-| `fw`, `claude`, `google`, `kilo` | rewritten to `fireworks`, `anthropic`, `gemini`, `kilocode` |
-
-A group name that is rejected fails the load in both tolerant and strict mode, and the error message names the reason.
-
-### Live example
-
-A real configuration uses the group `ocg-alias` over the `opencode-go` provider:
-
-```yaml
-model_aliases:
-  provider_alias_to_many_model_aliases:
-    ocg-alias:
-      provider: opencode-go
-      glm-flash-latest:
-        match: ["glm-*-flash"]
-      kimi-code-latest:
-        match: ["kimi-*-code"]
-      mimo-pro-latest:
-        match: ["mimo-*-pro"]
-```
 ## Troubleshooting
 
 | Symptom | Cause | Fix |

@@ -414,6 +414,174 @@ def test_register_all_custom_entry_alias_model_strict_error(
     assert stub_providers == []
 
 
+def test_register_all_custom_entry_alias_model_resolves_silently(
+    tmp_path, monkeypatch, stub_providers, models_dev, caplog
+):
+    """The SUCCESS path of `model: <alias>`: an alias that DOES resolve on that
+    provider registers silently, and the wrap resolves it at route time —
+    identity mode keeps the alias as the model id and rewrites only the wire."""
+    monkeypatch.setattr(plugin_mod, "_memo_models_dev", lambda: models_dev)
+    monkeypatch.setattr(plugin_mod, "fetch_live_ids", lambda desc, timeout=3.0: None)
+
+    raw = {
+        "provider_alias_to_many_model_aliases": {
+            "work": {"provider": "work", "fast": {"match": ["vendor/fast-*"]}},
+        },
+    }
+    full = {
+        "custom_providers": [
+            {
+                "name": "work",
+                "api": "http://work.example/v1",
+                "catalog_provider": "aggco",
+                "model": "fast",
+            },
+        ],
+    }
+    with caplog.at_level(logging.ERROR, logger="model-aliases"):
+        _run_register_all(monkeypatch, tmp_path, raw, full)
+
+    assert len(stub_providers) == 1
+    assert not any(
+        "fast" in r.message and "known alias" in r.message for r in caplog.records
+    ), "a resolving alias must register without the unmatched-alias report"
+
+    prof = stub_providers[0]
+    # resolution: newest match wins (vendor/fast-2, released 2026-01-15)
+    assert prof._resolved_lower["fast"] == "vendor/fast-2"
+    # identity mode (chat_completions entry): normalize passes the alias through
+    assert prof.normalize_model_id("fast") is None
+    # …and the shadowed extras send the RESOLVED id on the wire
+    _, top = prof.build_api_kwargs_extras(model="fast")
+    assert top.get("model") == "vendor/fast-2"
+
+
+def test_register_all_custom_entry_alias_default_model_warning(
+    tmp_path, monkeypatch, stub_providers, models_dev, caplog
+):
+    """default_model carries the same contract as model: a known alias that is
+    unresolved on that provider is reported at registration."""
+    monkeypatch.setattr(plugin_mod, "_memo_models_dev", lambda: models_dev)
+    monkeypatch.setattr(plugin_mod, "fetch_live_ids", lambda desc, timeout=3.0: None)
+
+    raw = {
+        "provider_alias_to_many_model_aliases": {
+            "work": {"provider": "work", "fast": {"match": ["tcl-*"]}},  # no tcl-* on aggco
+        },
+    }
+    full = {
+        "custom_providers": [
+            {
+                "name": "work",
+                "api": "http://work.example/v1",
+                "catalog_provider": "aggco",
+                "default_model": "fast",
+            },
+        ],
+    }
+    with caplog.at_level(logging.ERROR, logger="model-aliases"):
+        _run_register_all(monkeypatch, tmp_path, raw, full)
+
+    assert len(stub_providers) == 1
+    assert any(
+        "work" in r.message and "fast" in r.message and "known alias" in r.message
+        for r in caplog.records
+    )
+
+
+def test_register_all_custom_entry_alias_default_model_strict_error(
+    tmp_path, monkeypatch, stub_providers, models_dev
+):
+    raw = {
+        "strict": True,
+        "provider_alias_to_many_model_aliases": {
+            "work": {"provider": "work", "fast": {"match": ["tcl-*"]}},
+        },
+    }
+    full = {
+        "custom_providers": [
+            {
+                "name": "work",
+                "api": "http://work.example/v1",
+                "catalog_provider": "aggco",
+                "default_model": "fast",
+            },
+        ],
+    }
+    monkeypatch.setattr(plugin_mod, "_memo_models_dev", lambda: models_dev)
+    monkeypatch.setattr(plugin_mod, "fetch_live_ids", lambda desc, timeout=3.0: None)
+    with pytest.raises(RuntimeError, match="work.*fast|fast.*work"):
+        _run_register_all(monkeypatch, tmp_path, raw, full)
+    assert stub_providers == []
+
+
+def test_register_all_custom_entry_alias_default_model_resolves_silently(
+    tmp_path, monkeypatch, stub_providers, models_dev, caplog
+):
+    """The SUCCESS path of `default_model: <alias>`: a resolving alias registers
+    silently and resolves through the wrap, identical to `model`."""
+    monkeypatch.setattr(plugin_mod, "_memo_models_dev", lambda: models_dev)
+    monkeypatch.setattr(plugin_mod, "fetch_live_ids", lambda desc, timeout=3.0: None)
+
+    raw = {
+        "provider_alias_to_many_model_aliases": {
+            "work": {"provider": "work", "fast": {"match": ["vendor/fast-*"]}},
+        },
+    }
+    full = {
+        "custom_providers": [
+            {
+                "name": "work",
+                "api": "http://work.example/v1",
+                "catalog_provider": "aggco",
+                "default_model": "fast",
+            },
+        ],
+    }
+    with caplog.at_level(logging.ERROR, logger="model-aliases"):
+        _run_register_all(monkeypatch, tmp_path, raw, full)
+
+    assert len(stub_providers) == 1
+    assert not any(
+        "fast" in r.message and "known alias" in r.message for r in caplog.records
+    ), "a resolving alias in default_model must register without the report"
+
+    prof = stub_providers[0]
+    assert prof._resolved_lower["fast"] == "vendor/fast-2"
+    assert prof.normalize_model_id("fast") is None  # identity: alias stays the id
+    _, top = prof.build_api_kwargs_extras(model="fast")
+    assert top.get("model") == "vendor/fast-2"  # wire gets the resolved id
+
+
+def test_ladder_default_model_field(
+    tmp_path, monkeypatch, stub_providers, models_dev
+):
+    """Ladder step (c) reads `default_model` too: a prefix equal to the entry's
+    default_model slug finds the target — otherwise strict mode raises the
+    'matches no bundled provider and no custom_providers entry' error."""
+    raw = {
+        "strict": True,
+        "provider_alias_to_many_model_aliases": {
+            "grp": {"provider": "gptx", "m": {"match": ["vendor/fast-*"]}},
+        },
+    }
+    # group key "grp" != entry name "myentry" -> no name-join; prefix "gptx"
+    # equals the default_model slug -> step (c) must match it. The alias
+    # resolves (aggco catalog), so the only way this raises is the ladder
+    # missing the field: 'slug prefix ... matches no bundled provider...'.
+    full = {
+        "custom_providers": [
+            {"name": "myentry", "api": "https://x/v1", "catalog_provider": "aggco",
+             "default_model": "gptx"},
+        ],
+    }
+    monkeypatch.setattr(plugin_mod, "_memo_models_dev", lambda: models_dev)
+    monkeypatch.setattr(plugin_mod, "fetch_live_ids", lambda desc, timeout=3.0: None)
+    _run_register_all(monkeypatch, tmp_path, raw, full)  # would raise if step (c) ignored the field
+    # group-key wrap + target-name wrap (they differ here: grp != myentry)
+    assert {p.name for p in stub_providers} == {"grp", "myentry"}
+
+
 def test_early_return_reason_canonicalization(monkeypatch):
     """Case canonicalization: resolve_provider strips+lowers before lookup."""
     _stub_profile(monkeypatch)
