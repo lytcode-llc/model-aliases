@@ -89,12 +89,9 @@ def _load_raw_section() -> tuple[dict, dict]:
 
 
 def _hermes_home() -> Path:
-    try:
-        from hermes_constants import get_hermes_home
+    from hermes_constants import get_hermes_home
 
-        return Path(get_hermes_home())
-    except Exception:
-        return Path.home() / ".hermes"
+    return Path(get_hermes_home())
 
 
 def _cache_key(provider_name: str) -> str:
@@ -450,8 +447,6 @@ def register_all() -> None:
             ))
         except Exception:
             logger.debug("model-release-aliases: fallback profile registration failed", exc_info=True)
-        import os as _os
-
         config_path = _hermes_home() / "config.yaml"
         if not config_path.exists():
             logger.warning(

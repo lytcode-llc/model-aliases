@@ -2,6 +2,14 @@
 
 from __future__ import annotations
 
+import os
+import sys
+import types
+import urllib.error
+import urllib.request
+
+import pytest
+
 from model_release_aliases import catalog
 from model_release_aliases.catalog import (
     ProviderDescriptor,
@@ -58,6 +66,21 @@ def test_parse_context_priority_and_payload_default() -> None:
 
 
 # --- fetch_live_ids --------------------------------------------------------
+
+
+def _stub_secret_scope(monkeypatch, resolver=None) -> None:
+    """Install a fake ``agent.secret_scope`` whose ``get_secret`` delegates to
+    ``resolver(name, default)`` (default: an os.environ read — the real
+    function's no-scope behavior)."""
+    if resolver is None:
+        resolver = lambda name, default=None: os.environ.get(name, default)  # noqa: E731
+    pkg = types.ModuleType("agent")
+    pkg.__path__ = []  # a package, so `from agent.secret_scope import ...` resolves
+    ss = types.ModuleType("agent.secret_scope")
+    ss.get_secret = resolver
+    pkg.secret_scope = ss
+    monkeypatch.setitem(sys.modules, "agent", pkg)
+    monkeypatch.setitem(sys.modules, "agent.secret_scope", ss)
 
 
 def test_fetch_live_no_endpoint() -> None:
@@ -127,6 +150,7 @@ def test_fetch_live_bearer_header_when_env_present(monkeypatch) -> None:
 
     monkeypatch.setattr(catalog, "_fetch_json", fake)
     monkeypatch.setenv("XCO_KEY", "sekrit")
+    _stub_secret_scope(monkeypatch)
     rows = fetch_live_ids(
         ProviderDescriptor(name="x", base_url="https://x", api_key_env="XCO_KEY")
     )
@@ -143,8 +167,97 @@ def test_fetch_live_no_auth_header_when_env_missing(monkeypatch) -> None:
 
     monkeypatch.setattr(catalog, "_fetch_json", fake)
     monkeypatch.delenv("XCO_ABSENT", raising=False)
+    _stub_secret_scope(monkeypatch)
     fetch_live_ids(ProviderDescriptor(name="x", base_url="https://x", api_key_env="XCO_ABSENT"))
     assert "Authorization" not in (captured["headers"] or {})
+
+
+def test_fetch_live_scoped_secret_wins_over_env(monkeypatch) -> None:
+    """In a gateway serving several profiles, the active profile's secret scope
+    must win over the launch profile's process env (catalog review item 1)."""
+    captured: dict = {}
+
+    def fake(url: str, *, headers=None, timeout: float = 3.0) -> object:
+        captured["headers"] = headers
+        return {"data": []}
+
+    monkeypatch.setattr(catalog, "_fetch_json", fake)
+    monkeypatch.setenv("XCO_KEY", "launch-profile-key")
+    _stub_secret_scope(monkeypatch, resolver=lambda name, default=None: "scoped-key")
+    fetch_live_ids(ProviderDescriptor(name="x", base_url="https://x", api_key_env="XCO_KEY"))
+    assert captured["headers"] == {"Authorization": "Bearer scoped-key"}
+
+
+def test_fetch_live_secret_scope_error_returns_none(monkeypatch) -> None:
+    """A scope failure (e.g. multiplexing with no active scope) must degrade to
+    no live fetch — fetch_live_ids returns None on any failure."""
+
+    def _raise(name, default=None):
+        raise RuntimeError("no scope active")
+
+    _stub_secret_scope(monkeypatch, resolver=_raise)
+    assert fetch_live_ids(
+        ProviderDescriptor(name="x", base_url="https://x", api_key_env="XCO_KEY")
+    ) is None
+
+
+def test_fetch_json_routes_auth_through_guarded_opener(monkeypatch) -> None:
+    """Authorization-carrying fetches must not go through bare urlopen — its
+    redirect handler would forward the header to another origin (review item 2)."""
+    opened: dict = {}
+    plain: dict = {}
+
+    class _Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, *_a):
+            return b"{}"
+
+    class _SpyOpener:
+        def open(self, req, timeout=None):
+            opened["req"] = req
+            return _Resp()
+
+    monkeypatch.setattr(catalog, "_AUTH_OPENER", _SpyOpener())
+    monkeypatch.setattr(
+        catalog.urllib.request,
+        "urlopen",
+        lambda req, timeout=None: plain.update(req=req) or _Resp(),
+    )
+
+    catalog._fetch_json("https://x", headers={"Authorization": "Bearer k"})
+    assert opened and not plain
+
+    opened.clear()
+    catalog._fetch_json("https://x")
+    assert plain and not opened
+
+
+def test_redirect_handler_refuses_cross_origin() -> None:
+    """The guarded redirect handler must not forward Authorization to another
+    origin — cross-host and scheme changes are refused; same-origin follows."""
+    handler = catalog._SameOriginRedirectHandler()
+    req = urllib.request.Request(
+        "https://api.x.com/v1/models", headers={"Authorization": "Bearer k"}
+    )
+
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        handler.redirect_request(req, None, 302, "Found", {}, "https://evil.example.com/steal")
+    assert "cross-origin" in str(exc.value.reason)
+
+    with pytest.raises(urllib.error.HTTPError) as exc2:
+        handler.redirect_request(req, None, 302, "Found", {}, "http://api.x.com/v1/models")
+    assert "cross-origin" in str(exc2.value.reason)
+
+    followed = handler.redirect_request(
+        req, None, 302, "Found", {}, "https://api.x.com/v1/models?page=2"
+    )
+    assert followed is not None
+    assert followed.full_url == "https://api.x.com/v1/models?page=2"
 
 
 # --- models_dev_candidates -------------------------------------------------

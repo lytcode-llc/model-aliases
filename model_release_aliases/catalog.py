@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import json
 import logging
-import os
+import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
@@ -35,17 +36,52 @@ DEFAULT_USER_AGENT = (
 )
 
 
+class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects that change scheme or host on credential-carrying requests.
+
+    urllib's default handler forwards every request header — including
+    Authorization — to the redirect target, so a 30x from the endpoint to
+    another origin would leak the Bearer token. Same-origin redirects follow
+    normally. Used only when the request carries an Authorization header.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old = urllib.parse.urlparse(req.full_url)
+        new = urllib.parse.urlparse(newurl)
+        if old.scheme != new.scheme or (old.netloc or "").lower() != (new.netloc or "").lower():
+            raise urllib.error.HTTPError(
+                req.full_url,
+                code,
+                f"refusing cross-origin redirect to {newurl} from an "
+                "Authorization-carrying request",
+                headers,
+                fp,
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+# Opener for Authorization-carrying fetches (see the handler docstring).
+_AUTH_OPENER = urllib.request.build_opener(_SameOriginRedirectHandler())
+
+
 def _fetch_json(url: str, *, headers: dict[str, str] | None = None, timeout: float = 3.0) -> object:
     """GET ``url`` and parse the body as JSON. Raises on HTTP/network/JSON errors.
 
     Sends a descriptive User-Agent unless the caller provides one: models.dev
     and several provider endpoints 403 the stock Python-urllib agent, which
-    silently emptied the candidate catalog."""
+    silently emptied the candidate catalog. Credential-carrying requests use a
+    redirect handler that refuses to forward the Authorization header
+    cross-origin."""
     merged: dict[str, str] = dict(headers or {})
     if not any(k.lower() == "user-agent" for k in merged):
         merged["User-Agent"] = DEFAULT_USER_AGENT
     req = urllib.request.Request(url, headers=merged)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    open_fn = (
+        _AUTH_OPENER.open
+        if any(k.lower() == "authorization" for k in merged)
+        else urllib.request.urlopen
+    )
+    with open_fn(req, timeout=timeout) as resp:
         body = resp.read(MAX_RESPONSE_BYTES + 1)
     if len(body) > MAX_RESPONSE_BYTES:
         raise ValueError(f"response from {url} exceeds {MAX_RESPONSE_BYTES} bytes")
@@ -162,12 +198,17 @@ def fetch_live_ids(desc: ProviderDescriptor, *, timeout: float = 3.0) -> list[tu
         url = desc.base_url.rstrip("/") + "/models"
     else:
         return None
-    headers: dict[str, str] = {}
-    if desc.api_key_env:
-        token = os.environ.get(desc.api_key_env)
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
     try:
+        headers: dict[str, str] = {}
+        if desc.api_key_env:
+            # Profile-scoped credential read (published plugin API): in a
+            # gateway serving several profiles, os.environ holds the launch
+            # profile's key, not the active one's.
+            from agent.secret_scope import get_secret
+
+            token = get_secret(desc.api_key_env)
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
         payload = _fetch_json(url, headers=headers, timeout=timeout)
         return parse_models_endpoint(payload)
     except Exception as exc:  # noqa: BLE001 - network layer may raise anything
