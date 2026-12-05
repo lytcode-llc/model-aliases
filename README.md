@@ -1,6 +1,6 @@
 # model-release-aliases
 
-Floating model aliases for Hermes. Inspired by opencode-model-aliases.
+Floating model aliases for Hermes. Inspired by [opencode-model-aliases](https://github.com/vmvarela/opencode-model-aliases).
 
 Declare a stable model id once (`glm-latest`) in config.yaml and the plugin resolves it to the newest matching provider model. When the provider ships a newer release, no config edits needed.
 
